@@ -30,7 +30,8 @@ SCRIPT = [
     "sounds.js",         # names for what is on the card
     "state.js",          # what the page knows, and its requests to the Hatch (get, act, poll)
     "wav.js",            # a WAV file from decoded sound: names, sizes, mixing, the bytes (nothing of the page in it)
-    "library.js",        # the card's sound list; a person's own recordings and sending one
+    "stock.js",          # the favourites the original firmware kept on the card: reading its file (nothing of the page in it)
+    "library.js",        # the card's sound list; a person's own recordings and sending one; the original's favourites offered
     "zones.js",          # timezones
     "draw_home.js",      # the Home and Schedule screens, and what several screens share
     "draw_play.js",      # the Play screen: light, sound list

@@ -60,7 +60,7 @@ function home() {
         <button data-a="ringtosched" data-i="${i}">${I.cal}Schedule</button><button class="danger" data-a="delring" data-i="${i}">${I.trash}Remove</button></div>` : ""}</div>`
       : `<div class="card dim"><span class="num">${i + 1}</span><span class="main"><span class="txt"><small>Empty</small></span></span></div>`)).join("")
       + ``
-      : `<div class="empty">${I.ring}<p>Nothing on the touch ring yet.</p><button class="primary" data-a="addring">${I.plus}Add the first one</button></div>`}`;
+      : `<div class="empty">${I.ring}<p>Nothing on the touch ring yet.</p><button class="primary" data-a="addring">${I.plus}Add the first one</button><button class="ghost" data-a="stock-go">Bring over from the Hatch app</button></div>`}`;
 }
 function sched() {
   const it = S.items, list = it.scheds.filter((x) => x.days & (1 << S.day)).sort((a, b) => a.h * 60 + a.m - (b.h * 60 + b.m));

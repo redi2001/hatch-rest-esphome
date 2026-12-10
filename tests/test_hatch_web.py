@@ -70,13 +70,13 @@ def test_the_page_is_one_file_that_asks_nothing_of_the_internet():
     assert outside == [], outside
     assert not re.search(r"@import|url\(\s*['\"]?https?:", html)
     # the only requests it makes are to the Hatch itself
-    assert set(re.findall(r"""(?:fetch|get)\(\s*[`"'](/[a-z_/]*)""", html)) <= {"/api/do", "/api/state", "/api/about", "/api/items", "/api/library", "/api/recent"}
+    assert set(re.findall(r"""(?:fetch|get)\(\s*[`"'](/[a-z_/]*)""", html)) <= {"/api/do", "/api/state", "/api/about", "/api/items", "/api/library", "/api/recent", "/api/stock"}
     # (An SVG's namespace, http://www.w3.org/2000/svg, is a name, not an address: nothing is fetched from it.)
     assert {u for u in re.findall(r"https?://[^\s\"'`)<>]*", html) if not u.startswith("http://www.w3.org/2000/svg")} <= {"https://cdn.jsdelivr.net/gh/redi2001/hatch-rest-card@main/", "http://${esc(S.setupName"}
     assert html.count('const CDN = "https://cdn.jsdelivr.net/gh/redi2001/hatch-rest-card@main/"') == 1
     # (Only the catalogue is fetched from there, and its pictures are shown only once it has been reached.)
     assert html.count("fetch(CDN") == 1 and "if (!artOk" in html
-    assert len(html.encode()) < 182_000
+    assert len(html.encode()) < 192_000
 
 
 def test_the_page_takes_its_limits_from_the_hatch():
@@ -548,3 +548,16 @@ def test_a_restart_waits_for_the_bottom_button_to_be_let_go(tmp_path):
     assert "restart_now(millis(), this->start_over_at_, button_down)" in loop
     assert "restart_now(millis(), this->restart_at_, button_down)" in loop
     assert loop.count("App.safe_reboot();") == 2
+
+
+def test_the_page_reads_the_original_firmwares_favourites_file():
+    """tests/page/stock_test.mjs: the reader of RDL_data.ini (the routines and the top ring's order the original
+    firmware kept on the card), from a file made by the documented layout: what it holds, what is not such a file,
+    and a routine of theirs as an item of this touch ring."""
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("node is not installed")
+    done = subprocess.run([node, str(ROOT / "tests/page/stock_test.mjs")], capture_output=True, text=True)
+    assert done.returncode == 0 and "stock ok" in done.stdout, done.stderr[-2000:]
+    page = (ROOT / "esphome/components/hatch_web/build_page.py").read_text()
+    assert page.index('"stock.js"') < page.index('"library.js"')

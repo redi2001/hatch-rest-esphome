@@ -1,6 +1,6 @@
 /* ---------- state ---------- */
 const S = { s: null, items: null, tab: "home", set: "", lib: "sound", edit: null, pick: null, menu: null, day: new Date().getDay(), q: "", kind: 0, timer: false, toast: "", offline: false,
-  files: null, recs: null, up: null, rec: null, reading: false, hold: {}, at: 0, ask: null, controls: null,
+  files: null, stock: null, recs: null, up: null, rec: null, reading: false, hold: {}, at: 0, ask: null, controls: null,
   passwordForm: false, passwordBusy: false, passwordSaved: false };
 const store = { get(k) { try { return JSON.parse(localStorage.getItem(k)); } catch (e) { return null; } }, set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* ok */ } } };
 let toastT = 0, lastHtml = {};

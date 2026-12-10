@@ -104,6 +104,9 @@ async function click(ev) {
     const { clock_24h, clock, child_lock } = S.s.local_controls;
     act("local_controls", { clock_24h: !clock_24h, clock, child_lock }, false, pathGuess("local_controls.clock_24h", !clock_24h));
   }
+  else if (a === "stock-read") { stockLoad(); return; }
+  else if (a === "stock-add") { await stockAdd(Number(v)); return; }
+  else if (a === "stock-go") { S.tab = "more"; S.set = "sound"; stockLoad(); return; }
   else if (a === "set") { S.set = v; if (v === "recent" && !S.recent) loadRecent(); }
   else if (a === "controls-cancel") S.controls = null;
   else if (a === "controls-save") {
