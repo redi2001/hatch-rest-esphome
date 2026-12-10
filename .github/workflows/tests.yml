@@ -29,9 +29,9 @@ jobs:
       - name: Install ESPHome and pytest
         run: |
           if [ "${{ matrix.esphome }}" = "latest" ]; then
-            pip install esphome pytest
+            pip install esphome pytest pytest-xdist
           else
-            pip install "esphome==${{ matrix.esphome }}" pytest
+            pip install "esphome==${{ matrix.esphome }}" pytest pytest-xdist
           fi
       # The speaker pipeline test compiles against the installed ESPHome headers and the micro-wav
       # decoder; it looks for the decoder where an ESPHome build would have fetched it.
@@ -46,7 +46,8 @@ jobs:
           git clone --depth 1 --branch v7.4.3 https://github.com/bblanchon/ArduinoJson \
             esphome/.esphome/build/ci/managed_components/bblanchon__arduinojson
       # -rs lists every skipped test with its reason: a test that skips here is a test that does not gate.
-      - run: python -m pytest tests/ esphome/components/hatch_plus_power/tests/ -q -rs
+      # Side by side (tests/conftest.py): each test builds in a folder of its own.
+      - run: python -m pytest tests/ esphome/components/hatch_plus_power/tests/ -q -rs -n auto
 
   page:
     runs-on: ubuntu-24.04

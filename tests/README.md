@@ -7,8 +7,15 @@ headers with the host C++ compiler and assert on behavior. No ESP32 or ESP-IDF i
 
 ```bash
 pip install -r requirements-esphome.txt
-python -m pytest tests/ -rs
+python -m pytest tests/ -rs -n auto
 ```
+
+`-n auto` runs the tests side by side, one per processor (each builds in a folder of its own). About a hundred small
+host programs are compiled in a run; `tests/conftest.py` stands in for the compiler with `tests/tools/cxx_cache.py`,
+which keeps each program it has made (under `~/.cache/hatch-host-tests`, or `HATCH_TEST_CACHE=<folder>`) and hands it
+back when the same preprocessed source is compiled again with the same flags. `HATCH_TEST_CACHE=off` compiles
+everything afresh. On four processors: about four minutes the first time, two and a half after that (ten before
+either). What is left is mostly the browser test of the page, which runs in real time.
 
 | Needed | For | Without it |
 |---|---|---|

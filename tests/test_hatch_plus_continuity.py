@@ -14,7 +14,7 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 HOST = ROOT / "tests/host/hatch_plus"
 COMPONENT = ROOT / "esphome/components/hatch_plus"
-FLAGS = ["-std=c++17", "-Wall", "-Wextra", "-Werror", "-DUSE_HATCH_PLUS_PRESETS", "-DUSE_HATCH_PLUS_NIGHT_LIGHT",
+FLAGS = ["-std=c++17", "-O1", "-Wall", "-Wextra", "-Werror", "-DUSE_HATCH_PLUS_PRESETS", "-DUSE_HATCH_PLUS_NIGHT_LIGHT",
          "-I", str(HOST), "-I", str(COMPONENT)]
 # Past 2^31 ms (24.9 days up), and close enough to the wrap (49.7 days) that every test crosses it.
 LATE = ["0x80000000u", "0xFFFFFF00u"]

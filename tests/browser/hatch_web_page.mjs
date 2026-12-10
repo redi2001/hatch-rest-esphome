@@ -34,6 +34,9 @@ p.on('pageerror', (e) => errs.push(String(e).slice(0, 300)));
 p.on('console', (m) => { if (m.type() === 'error' && !/favicon|Failed to load resource/.test(m.text())) errs.push('console: ' + m.text().slice(0, 200)); });
 const txt = (sel = '.scroll') => p.locator(sel).innerText();
 const tap = async (sel, opt) => { await p.locator(sel).first().click(opt); await sleep(350); };
+// The page looks at the Hatch every 2.5 s by itself (the wait at the start of this test sees that it does). Where a
+// step only needs the page to have looked once more, it is asked to look now and the answer is waited for.
+const look = async () => { await p.evaluate(() => poll()); await sleep(250); };
 const setRange = async (sel, v) => { await p.evaluate(([s, val]) => { const el = document.querySelector(s); el.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })); el.value = String(val); el.dispatchEvent(new Event('input', { bubbles: true })); el.dispatchEvent(new Event('change', { bubbles: true })); document.dispatchEvent(new PointerEvent('pointerup', { bubbles: true })); }, [sel, v]); await sleep(450); };
 const type = async (sel, v) => { await p.locator(sel).fill(v); await sleep(150); };
 const doOp = (body) => fetch(base + '/api/do', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).then((r) => r.json());
@@ -144,7 +147,7 @@ try {
   await tap('[data-a="pause"]'); ok((await state()).sound.state === 'paused' && /paused/.test(await txt('.now')), 'pause');
   await tap('[data-a="resume"]'); ok((await state()).sound.state === 'playing', 'and resume');
   ok(!(await p.locator('.prog').count()) && /· on repeat/.test(await txt('.now')), 'a sleep sound on repeat shows no position, only that it repeats', (await txt('.now')).replace(/\n/g, ' '));
-  await doOp({ op: 'loop', on: false }); await sleep(3000);
+  await doOp({ op: 'loop', on: false }); await look();
   ok(await p.locator('.prog').count() === 1 && !(await p.locator('.rep').count()), 'not on repeat, it has a position in the track');
   await setRange('input[data-k="seek"]', 300); s = await state(); ok(Math.abs(s.sound.pos - 300) < 1, 'the position slider moves the track', String(s.sound.pos));
   await tap('[data-a="mute"]'); ok((await state()).sound.muted === true, 'mute'); await tap('[data-a="mute"]');
@@ -317,7 +320,7 @@ try {
   await tap('.card >> nth=1 >> [data-a="menu"]'); await tap('[data-a="editring"]'); await p.fill('[data-k="e-name"]', 'Edited');
   // Another phone, or an app, takes that very item off: its place is the next item's now.
   { const r = await fetch(base + '/api/do', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ op: 'ring_delete', i: 1 }) }); ok(r.ok && typeof (await r.json()).rev === 'number', 'a change answers with the lists\' new revision'); }
-  await sleep(3500);   // the page has looked at the Hatch again meanwhile: the editor still holds the lists it opened on
+  await look(); await look();   // the page has looked at the Hatch again meanwhile: the editor still holds the lists it opened on
   await tap('[data-a="e-save"]'); await sleep(900);
   it = await items();
   ok(/This changed on the Hatch; look again/.test(await txt('#over')), 'a save made for lists that have changed since is refused, in the Hatch\'s words', await txt('#over'));
@@ -342,7 +345,7 @@ try {
   ok((await state()).step === 1, 'the running routine can skip forward from the phone');
 
   // ---- a Hatch that Home Assistant looks after ----
-  await simSet('ha?on=1'); await sleep(3200);
+  await simSet('ha?on=1'); await look();
   ok((await p.locator('[data-a="addring"]').count()) === 1 && (await p.locator('.card [data-a="menu"]').count()) > 0 && !/set up from Home Assistant/.test(await txt()), 'with Home Assistant connected: the ring can be edited');
   { const before = (await items()).ring[0].name;
     await tap('.card [data-a="menu"]'); await tap('[data-a="editring"]'); await p.fill('[data-k="e-name"]', 'Renamed'); await tap('[data-a="e-save"]'); await sleep(500);
@@ -352,23 +355,23 @@ try {
   await tap('[data-a="tab"][data-v="more"]'); await tap('[data-a="set"][data-v="clock"]');
   { // The timezone with Home Assistant connected: Home Assistant's is known, the choice made here stands, and can be given up and made again.
     const shown = () => p.locator('select[data-k="zone"] option').first().innerText();
-    await simSet('hazone?zone=berlin'); await sleep(3200);
+    await simSet('hazone?zone=berlin'); await look();
     ok((await state()).time.zone === 'Sydney, Melbourne' && /Chosen here · Home Assistant: Central Europe \(Paris, Berlin\)/.test(await txt('#zone-from')), 'Home Assistant reports its timezone: the one chosen here stands, and both are shown', await txt('#zone-from'));
     ok(/Automatic \(Home Assistant: Central Europe \(Paris, Berlin\)\)/.test(await p.locator('select[data-k="zone"] option[value="@auto"]').innerText()), 'and "Automatic" is offered');
     await p.locator('select[data-k="zone"]').selectOption('@auto'); await sleep(600);
     s = await state();
     ok(s.time.zone_from === 'ha' && s.time.rule === '<+01>-1<+02>-2,M3.5.0,M10.5.0/3' && (await shown()) === 'Central Europe (Paris, Berlin)' && /^From Home Assistant$/.test((await txt('#zone-from')).trim()), 'Automatic: Home Assistant\'s timezone is used and named', JSON.stringify(s.time));
     ok(!(await p.locator('select[data-k="zone"] option[value="@auto"]').count()), 'and there is nothing to go back from');
-    await simSet('hazone?zone=kathmandu'); await sleep(3200);
+    await simSet('hazone?zone=kathmandu'); await look();
     ok((await state()).time.zone_from === 'ha' && (await shown()) === '<+0545>-5:45', 'a timezone the page has no name for is used and shown by its rule', await shown());
-    await simSet('hazone?zone=newfoundland'); await sleep(3200);
+    await simSet('hazone?zone=newfoundland'); await look();
     ok((await shown()) === '<-0330>3:30<-0230>2:30,M3.2.0,M11.1.0', 'with summer time too', await shown());
     await p.locator('select[data-k="zone"]').selectOption('Central (Chicago)'); await sleep(600);
     s = await state();
     ok(s.time.zone === 'Central (Chicago)' && s.time.zone_from === 'page' && s.time.ha === '<-0330>3:30<-0230>2:30,M3.2.0,M11.1.0', 'and one can be chosen here with Home Assistant connected', JSON.stringify(s.time));
     ok(!/needs to know where it is/.test(await txt()) && !(await overflow()), 'nothing runs off the side'); }
   await simSet('ha?on=0');
-  await simSet('time?on=0'); await sleep(3200); await tap('[data-a="tab"][data-v="home"]');
+  await simSet('time?on=0'); await look(); await tap('[data-a="tab"][data-v="home"]');
   ok(/doesn't know the time yet/.test(await txt()), 'a Hatch without the time says so');
   await tap('[data-a="tab"][data-v="more"]'); await tap('[data-a="set"][data-v="clock"]'); await tap('[data-a="timehere"]');
   ok((await state()).time.valid, 'the phone can supply the time without internet');
@@ -401,7 +404,7 @@ try {
     'over its own network a Hatch that has a home Wi-Fi asks for its button first', (await txt()).replace(/\n/g, ' ').slice(0, 200));
   const closed = await fetch(base + '/api/do', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ op: 'light', on: true }) });
   ok(closed.status === 403 && (await fetch(base + '/api/items')).status === 403, 'and takes no request meanwhile');
-  await simSet('window?on=1'); await sleep(3200);
+  await simSet('window?on=1'); await look();
   ok(!/Press the bottom button/.test(await txt()) && await p.getByRole('heading', { name: 'Set up your Hatch' }).isVisible(), 'once the button is pressed, the page is there');
   await simSet('window?on=0'); await simSet('own?on=0');
   // ---- the page is not loaded again by a browser that has it ----
@@ -410,14 +413,14 @@ try {
   ok(first.status === 200 && /^"[0-9a-f]{16}"$/.test(first.headers.get('etag') || '') && again.status === 304, 'the page has a tag, and a browser that holds it loads nothing');
   // ---- read again and again: what did not change is not drawn again (a redraw made the page flash dark) ----
   await p.reload({ waitUntil: 'networkidle' }); await tap('[data-a="tab"][data-v="home"]'); await sleep(800);
-  await doOp({ op: 'stop' }); await doOp({ op: 'light', on: false }); await sleep(3000);
+  await doOp({ op: 'stop' }); await doOp({ op: 'light', on: false }); await look();
   await p.evaluate(() => { window.__kids = [...document.querySelectorAll('.scroll > *, .scroll .card, .tabs button, .top h1')]; });
-  await sleep(8000);   // (three reads of the Hatch)
+  await look(); await look(); await look();   // (three reads of the Hatch)
   ok(await p.evaluate(() => window.__kids.length > 3 && window.__kids.every((n) => n.isConnected)), 'three reads of the same state: every element is still the same one', String(await p.evaluate(() => window.__kids.filter((n) => !n.isConnected).map((n) => n.className).join(','))));
   ok(await p.evaluate(() => !document.querySelector('.scroll').classList.contains('enter') && document.getAnimations().filter((a) => a.playState === 'running').length === 0), 'and nothing is animating');
-  await doOp({ op: 'sound', uri: 'hatch-library:///Rest_Sounds/wav/003_pinknoise16.wav', vol: 20 }); await sleep(3000);
+  await doOp({ op: 'sound', uri: 'hatch-library:///Rest_Sounds/wav/003_pinknoise16.wav', vol: 20 }); await look();
   await p.evaluate(() => { window.__kids = [...document.querySelectorAll('.scroll > *, .scroll .card, .tabs button, .top .lamp')]; window.__muts = []; new MutationObserver((m) => window.__muts.push(...m)).observe(document.getElementById('app'), { subtree: true, childList: true, attributes: true, characterData: true }); });
-  await doOp({ op: 'vol', v: 44 }); await sleep(3000);
+  await doOp({ op: 'vol', v: 44 }); await look();
   const changed = await p.evaluate(() => window.__muts.map((m) => (m.target.nodeType === 3 ? m.target.parentElement : m.target)));
   ok(/44%/.test(await txt('.now')) && await p.evaluate(() => window.__kids.every((n) => n.isConnected) && window.__muts.length > 0 && window.__muts.every((m) => m.type === 'characterData' && (m.target.parentElement.closest('.top .st')))),
     'a new volume changes only its own text', String(await p.evaluate(() => window.__muts.map((m) => m.type + ':' + (m.target.nodeType === 3 ? m.target.parentElement.tagName : m.target.tagName)).join(','))));
@@ -425,7 +428,7 @@ try {
   await p.route('**/api/state', async (r) => { const res = await r.fetch(); const j = await res.json(); if (j.sound && j.sound.state !== 'idle') Object.assign(j.sound, { dur: 21.9, pos: 5, loop: true }); j.off_in = 1800; await r.fulfill({ response: res, json: j }); });
   await sleep(3000);
   ok(!(await p.locator('.prog').count()) && /· on repeat/.test(await txt('.now')) && /Turns off at/.test(await txt('.timer:has([data-a="timer"])')), 'a noise on repeat: "on repeat" and the turn-off time, no bar', (await txt('.now')).replace(/\n/g, ' '));
-  await doOp({ op: 'sound', uri: 'hatch-library:///RestMini_Sounds/Lullaby_One_20200115.mp3' }); await sleep(3000);
+  await doOp({ op: 'sound', uri: 'hatch-library:///RestMini_Sounds/Lullaby_One_20200115.mp3' }); await look();
   ok(await p.locator('.prog').count() === 1, 'music on repeat keeps its position in the track');
   await p.unroute('**/api/state'); await doOp({ op: 'stop' }); await doOp({ op: 'timer', minutes: 0 }).catch(() => {});
   // ---- pictures and titles from the card's catalogue: none offline, shown when it is reached ----
