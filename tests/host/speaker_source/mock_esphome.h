@@ -10,9 +10,17 @@
 #include <vector>
 #include <deque>
 namespace esphome {
+inline uint32_t test_ms = 0;
+inline uint32_t millis(){return test_ms;}
 template<class T> using optional=std::optional<T>;
 namespace setup_priority { constexpr float PROCESSOR=1; }
-class ESPPreferenceObject { public: template<class T> bool load(T*){return false;} template<class T> void save(T*){} };
+// What is saved under a key stays for the next player made in the same test (a restart).
+inline std::map<uint32_t, std::vector<uint8_t>> saved_preferences;
+class ESPPreferenceObject { public: uint32_t key{0};
+ template<class T> bool load(T*v){auto f=saved_preferences.find(key);if(key==0||f==saved_preferences.end()||f->second.size()!=sizeof(T))return false;std::memcpy(v,f->second.data(),sizeof(T));return true;}
+ template<class T> bool save(const T*v){if(key!=0){auto*b=reinterpret_cast<const uint8_t*>(v);saved_preferences[key].assign(b,b+sizeof(T));}return true;} };
+struct Preferences { template<class T> ESPPreferenceObject make_preference(uint32_t key){ESPPreferenceObject o;o.key=key;return o;} bool sync(){return true;} };
+inline Preferences preferences_store; inline Preferences *global_preferences=&preferences_store;
 class Component { public: virtual void setup(){} virtual void loop(){} virtual void dump_config(){} virtual float get_setup_priority() const{return 0;}
  bool is_ready()const{return true;} void defer(std::function<void()> f){f();}
  std::map<uint32_t,std::function<void()>> timers;
@@ -21,7 +29,8 @@ class Component { public: virtual void setup(){} virtual void loop(){} virtual v
 template<class... T> class Trigger {public: void trigger(T...){} };
 template<class A,class B> A remap(A v,A lo,A hi,B a,B b){return a+(v-lo)*(b-a)/(hi-lo);}
 inline uint32_t random_uint32(){return 123;}
-namespace audio { struct AudioStreamInfo { int rate=16000; bool operator!=(const AudioStreamInfo& o)const{return rate!=o.rate;} uint32_t bytes_to_frames(size_t n)const{return n/2;} }; }
+namespace audio { struct AudioStreamInfo { int rate=16000; int channels=1; bool operator!=(const AudioStreamInfo& o)const{return rate!=o.rate;} uint32_t bytes_to_frames(size_t n)const{return n/2;}
+ uint8_t get_bits_per_sample()const{return 16;} uint8_t get_channels()const{return channels;} uint32_t get_sample_rate()const{return rate;} }; }
 namespace speaker { class Speaker { public:
  audio::AudioStreamInfo info; std::vector<uint8_t> queued,accepted; size_t capacity=4; int stops=0,finishes=0; bool stopped=true; float volume=0; bool muted=false;
  std::function<void(uint32_t,int64_t)> callback;

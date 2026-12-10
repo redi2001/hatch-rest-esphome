@@ -1,0 +1,43 @@
+# Bluetooth-speaker mode for the Rest+ 2nd gen: a package to put on top of hatch-plus-example.yaml.
+#
+#   packages:
+#     hatch: !include hatch-plus-example.yaml
+#     bluetooth: !include hatch-plus-bluetooth.yaml
+#   substitutions:
+#     bluetooth_name: "Nursery Hatch"     # the name a phone sees
+#
+# Holding the bottom button (the two arrows) for 3 s restarts the Hatch as a Bluetooth speaker with Wi-Fi off;
+# holding it again, a power cut, a crash or the timeout brings the normal firmware back. See
+# components/hatch_bluetooth. NOT YET RUN ON A DEVICE: it compiles and its logic is host-tested, nothing more.
+substitutions:
+  bluetooth_name: Hatch
+external_components:
+- source:
+    type: local
+    path: components
+  components:
+  - hatch_bluetooth
+hatch_bluetooth:
+  id: hatch_bt
+  name: ${bluetooth_name}
+  timeout: 30min
+  show_titles: true
+  show_text: |-
+    if (text.size() > 4) id(clock_display).show_scrolling_text_once(text);
+    else id(clock_display).show_text_overlay(text, 3000);
+media_source:
+- platform: hatch_bluetooth
+  id: bluetooth_source
+media_player:
+- id: !extend player
+  media_pipeline:
+    sources:
+    - bluetooth_source
+binary_sensor:
+- id: !extend btn_bottom
+  on_multi_click:
+  - timing:
+    - ON for at least 3s
+    then:
+    - lambda: |-
+        if (!id(hatch_controller).get_child_lock()) id(hatch_bt).switch_mode();

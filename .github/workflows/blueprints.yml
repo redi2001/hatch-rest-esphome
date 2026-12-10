@@ -1,0 +1,21 @@
+name: Blueprint check
+on:
+  workflow_dispatch:
+  push:
+    paths: ['blueprints/**', 'tests/validate_hatch_blueprints.py', '.github/workflows/blueprints.yml']
+  pull_request:
+    paths: ['blueprints/**', 'tests/validate_hatch_blueprints.py', '.github/workflows/blueprints.yml']
+permissions:
+  contents: read
+jobs:
+  validate:
+    runs-on: ubuntu-24.04
+    # Runs against whatever Home Assistant release pip gives: an early warning, not a gate.
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - run: pip install homeassistant
+      - run: python tests/validate_hatch_blueprints.py

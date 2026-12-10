@@ -36,7 +36,7 @@ int main() {
     assert(r.light.calls == 0);
     if (duration == 5000 || duration == 9999) {
       assert(r.controller.current_favorite() == 0 && r.display.overlays.back() == "SAV0");
-      assert(preferences.saves == 1);
+      assert(preferences.saves == 2 && preferences.syncs == 1);   // the favourites and the selection's own record, written together
     } else {
       assert(r.controller.current_favorite() == -1 && preferences.saves == 0);
       if (duration == 10000) assert(r.display.overlays.back() == "NONE");
@@ -49,6 +49,7 @@ int main() {
   assert(r.controller.store_preset(4, "Named scene"));
   assert(r.controller.store_preset(8, "Other"));
   assert(r.controller.apply_preset(4));
+  r.advance(1500); r.advance(1500); // the selection is saved a couple of seconds after it is applied
   auto saves = preferences.saves;
   r.controller.button_event("lamp", true);
   r.advance(5000); assert(preferences.saves == saves); // no premature save
@@ -56,7 +57,7 @@ int main() {
   r.advance(1); assert(r.display.overlays.back() == "DEL4" && r.display.overlay_duration == 0);
   assert(preferences.saves == saves);
   const auto frames = r.display.overlays.size();
-  r.advance(100000); assert(r.display.overlays.size() == frames);
+  r.advance(5000); assert(r.display.overlays.size() == frames);  // 15 s down: still inside the 20 s a button may be held
   assert(r.controller.apply_preset(8));
   assert(r.display.overlays.back() == "DEL4"); // still fixed target, not name or newly selected slot
   r.controller.button_event("lamp", false);
@@ -69,6 +70,12 @@ int main() {
   for (int i = 0; i < 10; ++i) assert(r.controller.store_preset(i, "Keep"));
   saves = preferences.saves;
   r.click("lamp", 9999); assert(r.display.overlays.back() == "FULL" && preferences.saves == saves);
+  // Held past 20 s the gesture is dropped, as on the original ("held too long"): the preview goes and the release
+  // deletes nothing. (A button that sticks must not be able to delete a favourite when it lets go.)
+  r.controller.button_event("lamp", true); r.advance(10000);
+  assert(r.display.overlays.back() == "DEL9" && r.display.overlay_active);
+  r.advance(10000); assert(!r.display.overlay_active);
+  r.controller.button_event("lamp", false); assert(preferences.saves == saves);
   // Lock cancels preview, pending release, and presses made while disabled.
   r.controller.button_event("lamp", true); r.advance(10000);
   assert(r.display.overlays.back() == "DEL9");

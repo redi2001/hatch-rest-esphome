@@ -1,13 +1,15 @@
-"""Guarded DA213 sampling; read-only discovery unless explicitly enabled."""
+"""Guarded DA213 / MSA311 sampling; read-only discovery unless explicitly enabled."""
+from esphome import automation
 import esphome.codegen as cg
 import esphome.config_validation as cv
 from esphome.components.hatch_expander import HatchExpander
 from esphome.components import sensor, binary_sensor
-from esphome.const import CONF_ID
+from esphome.const import CONF_ID, CONF_TRIGGER_ID
 DEPENDENCIES = ["hatch_expander"]
 AUTO_LOAD = ["sensor", "binary_sensor"]
 ns = cg.esphome_ns.namespace("hatch_accelerometer")
 HatchAccelerometer = ns.class_("HatchAccelerometer", cg.PollingComponent)
+ShakeTrigger = ns.class_("ShakeTrigger", automation.Trigger.template())
 CONFIG_SCHEMA = cv.Schema({
     cv.GenerateID(): cv.declare_id(HatchAccelerometer),
     cv.Required("hatch_expander_id"): cv.use_id(HatchExpander),
@@ -22,6 +24,8 @@ CONFIG_SCHEMA = cv.Schema({
         icon="mdi:axis-z-arrow", entity_category="diagnostic"),
     cv.Optional("not_upright"): binary_sensor.binary_sensor_schema(
         icon="mdi:rotate-3d-variant", entity_category="diagnostic"),
+    # The Hatch was shaken for about a second. Looked for only while set_shake_enabled(true): see da213.h.
+    cv.Optional("on_shake"): automation.validate_automation({cv.GenerateID(CONF_TRIGGER_ID): cv.declare_id(ShakeTrigger)}),
 }).extend(cv.polling_component_schema("1s"))
 async def to_code(config):
     var = cg.new_Pvariable(config[CONF_ID])
@@ -34,3 +38,6 @@ async def to_code(config):
     for key in ("upright", "not_upright"):
         if key in config:
             cg.add(getattr(var, "set_" + key)(await binary_sensor.new_binary_sensor(config[key])))
+    for conf in config.get("on_shake", []):
+        trigger = cg.new_Pvariable(conf[CONF_TRIGGER_ID], var)
+        await automation.build_automation(trigger, [], conf)

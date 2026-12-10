@@ -12,11 +12,14 @@ from esphome.const import CONF_ID
 hatch_status_led_ns = cg.esphome_ns.namespace("hatch_status_led")
 HatchStatusLed = hatch_status_led_ns.class_("HatchStatusLed", cg.Component)
 
-CONFIG_SCHEMA = cv.Schema({cv.GenerateID(): cv.declare_id(HatchStatusLed)}).extend(
-    cv.COMPONENT_SCHEMA
-)
+CONFIG_SCHEMA = cv.Schema({
+    cv.GenerateID(): cv.declare_id(HatchStatusLed),
+    # False where the board is only known at run time: the lights stay unconfigured until start() is called.
+    cv.Optional("auto_start", default=True): cv.boolean,
+}).extend(cv.COMPONENT_SCHEMA)
 
 
 async def to_code(config):
     var = cg.new_Pvariable(config[CONF_ID])
+    cg.add(var.set_auto_start(config["auto_start"]))
     await cg.register_component(var, config)

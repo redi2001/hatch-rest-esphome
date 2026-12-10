@@ -1,0 +1,100 @@
+# The Hatch's own web page: a package to put on top of hatch-plus-example.yaml.
+#
+#   packages:
+#     hatch: !include hatch-plus-example.yaml
+#     web: !include hatch-plus-web.yaml
+#
+# Open http://<the Hatch's address>/ on the same Wi-Fi: light, sound, the touch ring, schedules and settings, with
+# nothing else needed in the house. A Hatch that no Home Assistant has connected to scrolls its address across the
+# clock half a minute after it starts. On a Hatch that Home Assistant looks after, the page shows the touch ring and
+# the schedules but leaves changing them to Home Assistant.
+# Set hatch_web.password to a unique device secret to require a browser sign-in (username: hatch).
+external_components:
+- source:
+    type: local
+    path: components
+  components:
+  - hatch_web
+hatch_plus_power:
+  battery_percent:
+    id: hatch_web_battery
+  external_power_present:
+    id: hatch_web_external_power
+  wireless_voltage_present:
+    id: hatch_web_wireless_power
+hatch_web:
+  id: hatch_web_page
+  controller_id: hatch_controller
+  light_id: night_light
+  media_player_id: player
+  source_id: sd_cache_source
+  clock_light_id: clock_light
+  display_id: clock_display
+  loop_switch_id: loop_sound
+  clock_switch_id: show_clock
+  display_text_id: display_text
+  clock_follow_switch_id: clock_follows_light
+  lock_switch_id: toddler_lock
+  rainbow_switch_id: rainbow_switch
+  battery_id: hatch_web_battery
+  external_power_id: hatch_web_external_power
+  wireless_power_id: hatch_web_wireless_power
+  volume_limit_id: volume_limit
+  amplifier_problem_id: amplifier_problem
+  restart_reason_id: restart_reason
+  start_count_id: start_count
+  time_zone_id: hatch_web_time_zone
+text_sensor:
+# The timezone the Hatch's clock runs on and who said it: "Central (Chicago), chosen on the page", or a rule such as
+# "<+01>-1<+02>-2,M3.5.0,M10.5.0/3, from Home Assistant" (a timezone Home Assistant reports comes without a name).
+- platform: template
+  id: hatch_web_time_zone
+  name: Time Zone
+  icon: mdi:map-clock
+  entity_category: diagnostic
+  update_interval: never
+api:
+  actions:
+  # The page's sign-in can be changed on the page. If that password is lost, Home Assistant can make the Hatch
+  # forget it: the page then asks for the one the firmware was built with again.
+  - action: web_password_forget
+    variables: {}
+    then:
+    - api.respond:
+        success: !lambda |-
+          return id(hatch_web_page).forget_browser_password();
+        error_message: The page has no sign-in, or the Hatch could not save the change
+  # The touch ring and the schedules, kept on the Hatch, for Home Assistant: the same requests the page makes and the
+  # same read, so there is one set of rules for both (components/hatch_web/web_api.h).
+  # hatch_request: `body` is one request of the page's POST /api/do as JSON text, for example
+  #   {"op":"ring_save","name":"Bedtime","step":{"on":true,"rgbw":[255,0,0,0],"b":10,"vol":25,"uri":"hatch-library:///..."}}
+  # (ring_save, ring_delete, ring_move, sched_save, sched_on, sched_skip, sched_delete and the others listed there).
+  # Nothing is lit or played by a save. The reply: `status` (200 when it was done) and `body`, the page's own answer
+  # as text ({"ok":true}, or {"ok":false,"error":"..."}). A request that changes the ring or a schedule may carry
+  # "rev", the revision of the lists it was made for: when they have changed since, nothing is done and the answer is
+  # status 409 with {"ok":false,"error":"...","rev":<now>}; when it is done the answer is {"ok":true,"rev":<new>}.
+  # The reply is the action: asked without wanting one (no return_response), Home Assistant refuses the call.
+  - action: hatch_request
+    supports_response: only
+    variables:
+      body: string
+    then:
+    - api.respond:
+        data: !lambda |-
+          id(hatch_web_page).ha_request(body, root);
+  # hatch_items: what the page reads at /api/items, a piece at a time. Ask with offset 0, then with each reply's
+  # `next` until it is -1, and join the `data` texts: that is the JSON. `rev` changes when the lists do. Asked with
+  # offset -1 the reply is the revision alone (`data` empty): the cheap way to learn whether to read again.
+  - action: hatch_items
+    supports_response: only
+    variables:
+      offset: int
+    then:
+    - api.respond:
+        data: !lambda |-
+          id(hatch_web_page).ha_items(offset, root);
+  # The page's address across the clock (what two presses of the two-arrow button show on a gift build).
+  - action: web_show_address
+    variables: {}
+    then:
+    - lambda: id(hatch_web_page).show_address();

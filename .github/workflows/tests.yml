@@ -2,14 +2,14 @@ name: Host tests
 on:
   workflow_dispatch:
   push:
-    paths: ['esphome/components/**', 'tests/**', '.github/workflows/tests.yml']
+    paths: ['esphome/**', 'tests/**', 'scripts/**', '.github/workflows/tests.yml']
   pull_request:
-    paths: ['esphome/components/**', 'tests/**', '.github/workflows/tests.yml']
+    paths: ['esphome/**', 'tests/**', 'scripts/**', '.github/workflows/tests.yml']
 permissions:
   contents: read
 jobs:
   pytest:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     name: Host tests (ESPHome ${{ matrix.esphome }})
     # The pinned version is the gate; latest is an early-warning run that may fail on upstream changes.
     continue-on-error: ${{ matrix.esphome == 'latest' }}
@@ -22,6 +22,10 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.13'
+      # The page's script is syntax-checked with node.
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
       - name: Install ESPHome and pytest
         run: |
           if [ "${{ matrix.esphome }}" = "latest" ]; then
@@ -36,4 +40,33 @@ jobs:
           mkdir -p esphome/.esphome/build/ci/managed_components
           git clone --depth 1 https://github.com/esphome-libs/micro-wav \
             esphome/.esphome/build/ci/managed_components/esphome__micro-wav
-      - run: python -m pytest tests/ esphome/components/hatch_plus_power/tests/ -q
+      # The page's request code is compiled with ArduinoJson, found where an ESPHome build would have put it.
+      - name: Fetch ArduinoJson
+        run: |
+          git clone --depth 1 --branch v7.4.3 https://github.com/bblanchon/ArduinoJson \
+            esphome/.esphome/build/ci/managed_components/bblanchon__arduinojson
+      # -rs lists every skipped test with its reason: a test that skips here is a test that does not gate.
+      - run: python -m pytest tests/ esphome/components/hatch_plus_power/tests/ -q -rs
+
+  page:
+    runs-on: ubuntu-24.04
+    name: The Hatch's page in a browser
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      # The simulator compiles the firmware's request code with ArduinoJson.
+      - name: Fetch ArduinoJson
+        run: |
+          git clone --depth 1 --branch v7.4.3 https://github.com/bblanchon/ArduinoJson \
+            esphome/.esphome/build/ci/managed_components/bblanchon__arduinojson
+      - name: Install a browser
+        run: |
+          npm install --no-save --prefix "$RUNNER_TEMP/pw" playwright-core
+          "$RUNNER_TEMP/pw/node_modules/.bin/playwright-core" install --with-deps chromium
+      - name: Run the page against the simulator
+        run: PW_FROM="$RUNNER_TEMP/pw" OUT="$RUNNER_TEMP/" node tests/browser/hatch_web_page.mjs

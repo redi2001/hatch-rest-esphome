@@ -18,6 +18,10 @@ struct ShutdownTransport {
   virtual ~ShutdownTransport() = default;
   virtual int read(unsigned bit, uint8_t &value) = 0;
   virtual void display(bool reset) = 0;
+  // The power chip reports its button held (its two-second timer, bit 0x3c1), on any power source. Nothing is
+  // switched or shown for it: on external power the chip shows nothing before five seconds, and whoever tells the
+  // buttons apart (travel mode's hold of the bottom button) must still know that the power button is down.
+  virtual void power_button_held() {}
   virtual void prepare() = 0;
   virtual void state_shutdown(unsigned reason) = 0;
   virtual void drain_logs() = 0;
@@ -29,6 +33,7 @@ struct ShutdownTransport {
 inline int shutdown_buttons(ShutdownState &s, const ShutdownInput &i, ShutdownTransport &t) {
   uint8_t two=0, five=0, off=0, enabled=0;
   if (t.read(0x3c1, two)==0 && t.read(0x3c3, five)==0) {
+    if (two) t.power_button_held();
     if (i.source_flags & 2) {
       if (two && five) t.display(true);
       else if (two) {

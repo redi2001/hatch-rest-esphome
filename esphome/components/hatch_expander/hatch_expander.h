@@ -41,6 +41,10 @@ class HatchExpander final : public Component, public gpio_expander::CachedGpioEx
   bool read_output_pin(uint8_t pin, bool &value) { return this->read_output_pin_status(pin, value) == 0; }
   bool write_output_pin(uint8_t pin, bool value) { return this->write_output_pin_status(pin, value) == 0; }
   void pin_mode(uint8_t pin, gpio::Flags flags);
+  // Since the start: bus transactions that failed (each is followed by a bus clear), and reads of the buttons that
+  // failed or did not agree with themselves (the last state is kept then). They were only in the start-up log.
+  uint32_t bus_errors() const { return this->bus_errors_; }
+  uint32_t read_failures() const { return this->read_failures_; }
 
  protected:
   static void IRAM_ATTR gpio_intr(HatchExpander *arg);

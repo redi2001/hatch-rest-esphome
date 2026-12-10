@@ -71,6 +71,49 @@ int main() {
     assert(pages < 10);
   } while (true);
   assert(pages >= 3);
+  // read(): a file comes off the card in pieces, byte for byte, and nothing else can be read.
+  std::string sound(70001, '\0');
+  for (size_t i = 0; i < sound.size(); i++)
+    sound[i] = char((i * 31 + i / 251) & 0xff);
+  std::ofstream(base + "/Downloaded/sound.mp3", std::ios::binary) << sound;
+  for (int32_t piece : {1, 7, 1024, 3600}) {
+    std::string copy;
+    uint32_t calls = 0;
+    for (;;) {
+      auto chunk = library::read(base, "/Downloaded/sound.mp3", int32_t(copy.size()), piece);
+      assert(chunk.error.empty() && chunk.size_bytes == sound.size());
+      assert(chunk.data.size() <= size_t(piece));
+      if (chunk.data.empty())
+        break;
+      // Every piece but the last is full: a short piece in the middle would mean a hole.
+      assert(chunk.data.size() == size_t(piece) || copy.size() + chunk.data.size() == sound.size());
+      copy.append(chunk.data.begin(), chunk.data.end());
+      assert(++calls < 80000);
+      if (piece == 1 && copy.size() == 300)
+        break;  // one byte at a time: the first 300 are enough
+    }
+    assert(copy == sound.substr(0, copy.size()) && (piece == 1 || copy.size() == sound.size()));
+  }
+  auto tail = library::read(base, "/Downloaded/sound.mp3", 70000, 3600);
+  assert(tail.error.empty() && tail.data.size() == 1 && tail.data[0] == uint8_t(sound[70000]));
+  auto past = library::read(base, "/Downloaded/sound.mp3", 70001, 3600);
+  assert(past.error.empty() && past.data.empty() && past.size_bytes == 70001);
+  assert(library::read(base, "/Downloaded/sound.mp3", 2147483647, 3600).data.empty());
+  assert(!library::read(base, "/Downloaded/sound.mp3", -1, 100).error.empty());
+  assert(!library::read(base, "/Downloaded/sound.mp3", 0, 0).error.empty());
+  assert(!library::read(base, "/Downloaded/sound.mp3", 0, -5).error.empty());
+  assert(!library::read(base, "/Downloaded/sound.mp3", 0, 3601).error.empty());
+  assert(library::READ_MAX == 3600 && library::READ_MAX * 4 / 3 + 200 < 5120);
+  assert(!library::read(base, "/Downloaded/missing.mp3", 0, 100).error.empty());
+  std::ofstream(base + "/esphome_cache/cached.mp3") << std::string(100, 'c');
+  std::ofstream(base + "/Rest_Sounds/secret.txt") << "not a sound";
+  std::filesystem::create_directories(base + "/Sleep_Sounds/folder.mp3");
+  for (const auto *path : {"/esphome_cache/cached.mp3", "/Downloaded/../esphome_cache/cached.mp3",
+       "/Downloaded/sound machine backup/copy.wav", "/Rest_Sounds/secret.txt", "/Rest_Sounds/wav", "/Downloaded",
+       "/Sleep_Sounds/folder.mp3", "Downloaded/sound.mp3", "/Downloaded/sound.mp3/", "/Downloaded/sound.mp3?x", ""}) {
+    auto chunk = library::read(base, path, 0, 100);
+    assert(!chunk.error.empty() && chunk.data.empty());
+  }
   assert(std::filesystem::file_size(base + "/Rest_Sounds/wav/zero.wav") == 44);
   assert(std::filesystem::file_size(base + "/Downloaded/sound machine backup/copy.wav") == 100);
   std::filesystem::remove_all(base);

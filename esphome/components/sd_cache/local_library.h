@@ -1,11 +1,15 @@
 #pragma once
 
+#include "audio_ext.h"
+
 #include <algorithm>
 #include <cstdint>
 #include <string>
 #include <vector>
 #include <dirent.h>
+#include <fcntl.h>
 #include <sys/stat.h>
+#include <unistd.h>
 
 namespace esphome::sd_cache {
 
@@ -21,11 +25,18 @@ struct LibraryPage {
   bool has_more{false};
   std::string error;
 };
+// One piece of a library file, for copying a sound off the card.
+struct LibraryChunk {
+  std::vector<uint8_t> data;  // Empty with no error: the offset is at or past the end.
+  uint64_t size_bytes{0};     // The whole file's size.
+  std::string error;
+};
 
 namespace library {
 inline constexpr const char *SCHEME = "hatch-library://";
 inline constexpr const char *ROOTS[] = {
-    "/Rest_Sounds/wav", "/Restore_Sounds", "/RestMini_Sounds", "/Sleep_Sounds", "/Downloaded", "/Alarm_Sounds"};
+    "/Rest_Sounds/wav", "/Restore_Sounds", "/RestMini_Sounds", "/Sleep_Sounds", "/Downloaded", "/Alarm_Sounds",
+    "/Recordings"};  // the last: what people put there themselves (recordings.h)
 
 // Literal paths only: no escaping/normalization and no URI query or fragment syntax.
 inline bool clean_path(const std::string &path) {
@@ -55,8 +66,8 @@ inline bool allowed_directory(const std::string &path) {
     const std::string r(root);
     if (path == r || r.starts_with(path + "/"))
       return true;
-    // Downloaded only exposes direct audio files, never its backup or other subdirectories.
-    if (r != "/Downloaded" && path.starts_with(r + "/"))
+    // Downloaded only exposes direct audio files, never its backup or other subdirectories; Recordings likewise.
+    if (r != "/Downloaded" && r != "/Recordings" && path.starts_with(r + "/"))
       return true;
   }
   return false;
@@ -73,14 +84,8 @@ inline bool allowed_file(const std::string &path) {
     under_root |= path.starts_with(std::string(root) + "/");
   if (!under_root)
     return false;
-  auto dot = path.rfind('.');
-  if (dot == std::string::npos || dot < slash)
-    return false;
-  std::string ext = path.substr(dot + 1);
-  for (auto &c : ext)
-    if (c >= 'A' && c <= 'Z')
-      c += 'a' - 'A';
-  return ext == "wav" || ext == "mp3" || ext == "flac";
+  // Only what this firmware has a decoder for: a file it cannot play is not offered.
+  return audio_ext::playable_name(path);
 }
 inline std::string uri_path(const std::string &uri) {
   if (!uri.starts_with(SCHEME))
@@ -100,7 +105,8 @@ inline LibraryPage page(const std::string &base, const std::string &directory, i
   result.next_offset = uint32_t(offset);
   DIR *dir = opendir((base + directory).c_str());
   if (dir == nullptr) {
-    result.error = "Directory unavailable";
+    // A card nobody has put a recording on has no such folder yet: that is an empty list, not a fault.
+    if (directory != "/Recordings") result.error = "Directory unavailable";
     return result;
   }
   uint32_t skipped = 0;
@@ -128,6 +134,53 @@ inline LibraryPage page(const std::string &base, const std::string &directory, i
   }
   result.has_more = readdir(dir) != nullptr;
   closedir(dir);
+  return result;
+}
+
+// The most one read() hands over. ESPHome cuts the JSON of an action's reply at 5120 bytes (json_util.cpp,
+// "safety limit"), and base64 makes the data 4/3 as big: 3600 bytes become 4800, which leaves room for the rest of
+// the reply. Asked for more, Home Assistant would get half a reply ("Invalid JSON response").
+inline constexpr int32_t READ_MAX = 3600;
+
+// Read-only: one piece of a file that page() would list, so a sound that exists only on the card can be copied off
+// it. The file is opened, read and closed within the call: nothing stays open between calls, so an unmount, a restart
+// or an update never meets an open file. Offsets stop at 2 GB (int32), far above any sound on the card.
+inline LibraryChunk read(const std::string &base, const std::string &path, int32_t offset, int32_t length) {
+  LibraryChunk result;
+  if (!allowed_file(path) || offset < 0 || length < 1 || length > READ_MAX) {
+    result.error = "Invalid file, offset, or length (1..3600)";
+    return result;
+  }
+  const std::string full = base + path;
+  struct stat st;
+  if (stat(full.c_str(), &st) != 0 || !S_ISREG(st.st_mode)) {
+    result.error = "File unavailable";
+    return result;
+  }
+  result.size_bytes = uint64_t(st.st_size);
+  if (uint64_t(offset) >= result.size_bytes)
+    return result;
+  const int fd = open(full.c_str(), O_RDONLY);
+  if (fd < 0) {
+    result.error = "File unavailable";
+    return result;
+  }
+  result.data.resize(size_t(std::min<uint64_t>(uint64_t(length), result.size_bytes - uint64_t(offset))));
+  size_t got = 0;
+  if (lseek(fd, off_t(offset), SEEK_SET) == off_t(offset)) {
+    while (got < result.data.size()) {
+      const auto n = ::read(fd, result.data.data() + got, result.data.size() - got);
+      if (n <= 0)
+        break;
+      got += size_t(n);
+    }
+  }
+  close(fd);
+  if (got != result.data.size()) {
+    // A short read is never handed over as if it were the file: the copy would be silently wrong.
+    result.data.clear();
+    result.error = "Read failed";
+  }
   return result;
 }
 }  // namespace library

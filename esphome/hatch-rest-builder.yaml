@@ -5,8 +5,11 @@
 # Use the same api_encryption_key the device was last flashed with: it secures both the API and OTA, so the
 # Builder's first wireless install only works if it matches (and Home Assistant keeps its pairing).
 #
-# Both the config and the custom components come from GitHub, pinned to release v1.5. To update, change the tag in
-# both the package URL (`@<ref>`) and `ref:` below (or use `main` to follow every push).
+# Both the config and the custom components come from GitHub: from the original project
+# (github.com/w1ll1am23/hatch-riot-re), which wrote this Rest firmware, pinned to its release v1.5. Nothing is
+# pulled from this repository, so changes made here to hatch-rest-base.yaml or to the components are not in a
+# Builder install. To update, change the tag in both the package URL (`@<ref>`) and `ref:` below (or use `main`
+# to follow every push there).
 #
 # To customise, add keys after `packages:`; they override the base (e.g. substitutions, or a `wifi:` block with
 # `manual_ip:` for a static address).

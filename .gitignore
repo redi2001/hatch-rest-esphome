@@ -20,3 +20,8 @@ esphome/.esphome/
 
 # Device flash backups (contain device certificates / Wi-Fi credentials)
 backups/
+
+# Flasher on Windows: logs and recordings of what a Hatch asked for, and fetched images
+flasher/windows/captures/
+flasher/windows/release/
+/release/

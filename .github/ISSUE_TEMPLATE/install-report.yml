@@ -1,0 +1,45 @@
+name: Install report or problem
+description: Tell me how an install went, or what went wrong
+body:
+  - type: dropdown
+    id: model
+    attributes:
+      label: Model
+      options:
+        - Rest+ (2nd gen)
+        - Rest (2nd gen)
+        - Something else
+    validations:
+      required: true
+  - type: input
+    id: stock
+    attributes:
+      label: Stock firmware it was on
+      description: The flasher's page shows it after Scan, for example 7.1.650
+    validations:
+      required: true
+  - type: input
+    id: hardware
+    attributes:
+      label: Hardware version
+      description: Also on the flasher's page, for example 8.0.2
+  - type: input
+    id: computer
+    attributes:
+      label: Your computer
+      description: For example Windows 11, or macOS 15 on Apple silicon
+  - type: dropdown
+    id: result
+    attributes:
+      label: How did it go
+      options:
+        - Installed and working
+        - Installed, something is off
+        - Would not install
+    validations:
+      required: true
+  - type: textarea
+    id: details
+    attributes:
+      label: What happened
+      description: What the flasher's page said, and anything the Hatch did. Leave out your Wi-Fi name and password.

@@ -16,6 +16,11 @@ class HatchStatusLed : public Component {
   // Run after ESPHome's own LEDC outputs: configured earlier at boot, the LEDs stayed dark on hardware.
   float get_setup_priority() const override { return setup_priority::LATE; }
 
+  // Off until start() where the board is only known at run time (a firmware shared with the Rest+, whose second
+  // I2C bus is on these pins): then nothing is configured unless start() is called.
+  void set_auto_start(bool auto_start) { this->wanted_ = auto_start; }
+  void start() { this->wanted_ = true; if (!this->tried_) this->enable_loop(); }
+  bool started() const { return this->ok_; }
   void set(uint8_t window, uint8_t colour);
   /// Accepts "off", "green", "red" or "amber".
   void set(uint8_t window, const std::string &colour);
@@ -27,6 +32,7 @@ class HatchStatusLed : public Component {
 
   bool ok_{false};
   bool tried_{false};
+  bool wanted_{true};
   uint8_t state_[2]{COLOUR_OFF, COLOUR_OFF};
 };
 

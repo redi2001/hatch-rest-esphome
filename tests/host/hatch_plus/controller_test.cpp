@@ -8,7 +8,12 @@ struct Rig {
   media_player::MediaPlayer player;
   HatchPlus controller;
   Rig() { controller.set_light(&light); controller.set_media_player(&player); controller.setup(); }
-  void drain() { for (int i=0; i<100 && !player.queue.empty(); ++i) { player.tick(); if (player.stopping) player.finish_stop(); } assert(player.queue.empty()); }
+  // Favourites fade: the sound change and the final volume arrive over time. settle() lets a fade run to its end
+  // (time passes, the player follows its queue, loop() ramps the volume); fade_out() is only the fade-out, with the
+  // player left alone so the order of the queued requests can be inspected.
+  void settle() { for (int i=0; i<250; ++i) { clock_ms += 20; if (!player.queue.empty()) { player.tick(); if (player.stopping) player.finish_stop(); } controller.loop(); } }
+  void fade_out() { for (int i=0; i<21; ++i) { clock_ms += 20; controller.loop(); } }
+  void drain() { settle(); assert(player.queue.empty()); }
   void edge(const std::string &name, uint32_t duration) {
     controller.button_event(name, true); clock_ms += duration; controller.button_event(name, false);
     clock_ms += 350; controller.loop();
@@ -30,6 +35,8 @@ int main() {
   assert(r.light.remote_values.on && r.light.remote_values.red==0.2f);
   assert(r.player.uri=="https://example.org/rain.mp3" && r.player.repeat && r.player.volume==0.8f);
   assert(r.controller.next());
+  assert(r.player.queue.empty()); // the old sound fades out before anything is asked of the player
+  r.fade_out();
   r.player.tick(); // repeat-off is queued before replacement URI
   r.player.tick(); assert(r.player.stopping && r.player.starts==1);
   r.player.tick(); assert(r.player.starts==1); // cannot start while the old source is busy
@@ -42,23 +49,29 @@ int main() {
   assert(restored.controller.current_favorite()==7);
   assert(restored.player.queue.empty() && restored.light.calls==0); // reboot does not play
 
-  // Sync failure must not become a false success on repeated play of the same selection.
-  preferences.sync_ok=false;
-  assert(!r.controller.play(3));
+  // Applying a favourite never writes flash on the spot (a tap must not wait for it): the selection is saved a
+  // couple of seconds later, once. A failed save is retried when the next favourite is applied, not in a loop.
   int writes=preferences.saves;
-  assert(!r.controller.play(3) && preferences.saves==writes+1);
+  assert(r.controller.play(3) && preferences.saves==writes);
+  { Rig early; assert(early.controller.current_favorite()==7); } // flash still holds the old selection
+  preferences.sync_ok=false;
+  r.settle(); assert(preferences.saves==writes+1);
+  { Rig failed; assert(failed.controller.current_favorite()==7); }
+  r.settle(); assert(preferences.saves==writes+1);
   preferences.sync_ok=true;
-  assert(r.controller.play(3));
+  assert(r.controller.play(3)); r.settle(); assert(preferences.saves==writes+2);
   writes=preferences.saves;
-  assert(r.controller.play(3) && preferences.saves==writes); // no needless flash writes
+  assert(r.controller.play(3)); r.settle(); assert(preferences.saves==writes); // no needless flash writes
   Rig selected; assert(selected.controller.current_favorite()==3);
   preferences.save_ok=false;
   r.player.volume=0.25f;
-  assert(!r.controller.save_current());
-  assert(!r.controller.play(3)); // dirty capture is not reported as persisted
+  assert(!r.controller.save_current()); // an explicit save still reports its failure
+  assert(r.controller.play(3)); r.settle(); // plays from memory; the save is retried and fails again
+  { Rig unsaved; assert(unsaved.controller.play(3)); unsaved.settle(); assert(unsaved.player.volume!=0.25f); }
   preferences.save_ok=true;
-  assert(r.controller.play(3));
-  Rig saved; assert(saved.controller.play(3)); assert(saved.player.volume==0.25f);
+  assert(r.controller.play(3)); r.settle();
+  Rig saved; assert(saved.controller.play(3)); saved.settle(); assert(saved.player.volume==0.25f);
+  r.settle();
   r.player.volume=std::numeric_limits<float>::quiet_NaN();
   writes=preferences.saves;
   assert(!r.controller.capture(3) && preferences.saves==writes);

@@ -1,24 +1,37 @@
 # Host tests
 
-Native unit tests for the custom ESPHome components. They compile the real component C++
-against small stub ESPHome headers with the host C++ compiler and assert on behavior —
-no ESP32, no ESP-IDF, no ESPHome install required.
+Native unit tests for the custom ESPHome components. They compile the real component C++ against small stub ESPHome
+headers with the host C++ compiler and assert on behavior. No ESP32 or ESP-IDF is needed.
 
 ## Running
 
 ```bash
-pip install pytest
-python -m pytest tests/
+pip install -r requirements-esphome.txt
+python -m pytest tests/ -rs
 ```
 
-CI runs the suite against the pinned ESPHome release (the gate) and the latest release
-(early warning, allowed to fail). Tests that need the ESPHome headers or a fetched managed
-component skip themselves when those aren't available locally.
+| Needed | For | Without it |
+|---|---|---|
+| a host C++ compiler (`c++`, C++20) | every compiled test | those tests fail |
+| the ESPHome Python package | the schema tests and the speaker pipeline test | the schema tests fail to load; the pipeline test skips |
+| ArduinoJson and the micro-wav decoder | the page's request tests (`test_hatch_web.py`), the simulator, the speaker pipeline test | those tests skip |
+| `node` | the page's script check | that test skips |
 
-Each `tests/test_<area>.py` compiles `tests/host/<area>/<name>_test.cpp` together with the
-component sources, using the stub headers under `tests/host/<area>/` (include paths are
-per-area on purpose: every area stubs exactly the ESPHome surface its component needs,
-e.g. the display area's `uart.h` records every frame written to the display MCU).
+ArduinoJson and micro-wav are looked for in `esphome/.esphome/build/*/managed_components/`, where a firmware build
+leaves them. Without a build, fetch them as [the workflow](../.github/workflows/tests.yml) does. `-rs` lists what
+skipped and why.
+
+CI runs the suite against the pinned ESPHome release (the gate) and the latest release (early warning, allowed to
+fail), with both libraries and `node` present, and runs the page in a real browser against the simulator
+(`tests/browser/hatch_web_page.mjs`). `tests/validate_hatch_blueprints.py` needs a Home Assistant environment and
+has [its own workflow](../.github/workflows/blueprints.yml).
+
+## Layout
+
+Each `tests/test_<area>.py` compiles `tests/host/<area>/<name>_test.cpp` together with the component sources, using
+the stub headers under `tests/host/<area>/`. Include paths are per-area on purpose: every area stubs exactly the
+ESPHome surface its component needs. For example, the display area's `uart.h` records every frame written to the
+display MCU.
 
 ## Adding a test
 

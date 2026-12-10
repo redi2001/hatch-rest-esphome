@@ -1,3 +1,5 @@
+#include <initializer_list>
+#include <cstddef>
 #pragma once
 #include <cstdint>
 #include <string>
@@ -12,6 +14,7 @@ class LightColorValues {
   float get_green() const { return green; }
   float get_blue() const { return blue; }
 };
+class LightEffect;
 class LightState;
 class LightCall {
  public:
@@ -29,6 +32,9 @@ class LightCall {
 };
 class LightState {
  public:
+  // As ESPHome before 2026.11: effects added from a list.
+  void add_effects(std::initializer_list<LightEffect *> effects) { this->effect_count_ += effects.size(); }
+  size_t effect_count_{0};
   LightColorValues current_values;
   LightColorValues remote_values;
   std::string effect = "None";

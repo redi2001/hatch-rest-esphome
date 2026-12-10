@@ -54,6 +54,7 @@ api:
     then:
     - api.respond:
         success: !lambda |-
+          auto by_hand = id(hatch_controller).by_hand();  // quick fades: asked for by hand
           return id(hatch_controller).play(index);
         error_message: Favorite operation failed; check device log
   - action: favorite_erase
@@ -69,6 +70,7 @@ api:
     then:
     - api.respond:
         success: !lambda |-
+          auto by_hand = id(hatch_controller).by_hand();  // quick fades: asked for by hand
           return id(hatch_controller).next();
         error_message: Favorite operation failed; check device log
   - action: favorite_previous
@@ -76,6 +78,7 @@ api:
     then:
     - api.respond:
         success: !lambda |-
+          auto by_hand = id(hatch_controller).by_hand();  // quick fades: asked for by hand
           return id(hatch_controller).previous();
         error_message: Favorite operation failed; check device log
   - action: library_page

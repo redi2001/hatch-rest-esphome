@@ -1,95 +1,83 @@
-# Rest+ 2 ESPHome example
+# The firmware's configuration
 
-`esphome/hatch-plus-example.yaml` is a private-build development example, not a
-hardware-safety-approved image. It enables experimental power control to match
-the deployed configuration. This does not establish charging, thermal, shutdown
-or recovery safety. Use your own ignored `esphome/secrets.yaml` for `wifi_ssid`,
-`wifi_password`, and a unique ESPHome `encryption_key`. Never publish rendered
-configuration, flash backups, or device certificates.
+Guide to `esphome/hatch-plus-example.yaml`, the config the release image is built on (for the Rest+ and the Rest).
+
+- A development example, not a hardware-safety-approved image. Power control is experimental
+  ([rest-plus-power.md](rest-plus-power.md)).
+- Put `wifi_ssid`, `wifi_password` and a unique `encryption_key` in your own ignored `esphome/secrets.yaml`. Never
+  publish rendered configuration, flash backups or device certificates.
+- Builds and schema tests need ESPHome 2026.10.0 (`requirements-esphome.txt`); CI uses the same.
 
 ## Display
 
-Clock Display is an on/off/brightness light. Show Clock chooses clock or custom
-Display Text. Custom text scrolls repeatedly, with a two-second first/final pause
-and 500 ms steps. The native API action `send_text` takes `message` and temporarily
-scrolls it once, then restores the latest clock/text without changing settings.
-Four glyphs or fewer show for two seconds total. In Home Assistant, invoke the
-actual ESPHome action ending `_send_text` with `message: "HELLO"`.
+| Entity / action | Behaviour |
+|---|---|
+| **Clock Display** | on / off / brightness light |
+| **Show Clock** | clock, or custom **Display Text**. Text scrolls repeatedly: two-second first and final pause, 500 ms steps |
+| `send_text(message)` | scrolls once, then restores the clock or text; settings unchanged. Four glyphs or fewer show for two seconds. In Home Assistant: the ESPHome action ending `_send_text`, with `message: "HELLO"` |
 
 ## Buttons and blueprint
 
-Each of the seven buttons emits `esphome.hatch_button` with `device`, `button`,
-and `gesture` (`tap`, `hold`, `double`, `triple`). Buttons whose native `tap`
-action is `volume_up`, `volume_down`, `brightness_up`, or `brightness_down` apply
-one step and emit `tap` immediately on each short release, including rapid taps.
-These buttons do not emit `double` or `triple`.
+Each of the seven buttons emits `esphome.hatch_button` with `device`, `button` and `gesture` (`tap`, `hold`,
+`double`, `triple`). Native tap/hold actions stay active.
 
-Other buttons use the multi-click window, which defaults to 350 ms after release.
-Single/double actions wait for the window; triple fires on the third release.
-Double/triple do not execute the native single-tap action. Hold is 800 ms;
-volume/brightness holds with no explicit hold action repeat every 150 ms, with
-no extra step on release. Explicit hold actions remain release-only; scene
-management keeps its separate thresholds. Native tap/hold actions remain active;
-Home Assistant actions are additional.
+Step buttons are those whose native `tap` is `volume_up`, `volume_down`, `brightness_up` or `brightness_down`.
 
-Import `blueprints/automation/hatch-rest-plus-2/buttons.yaml` from this fork
-(**Hatch Rest+ 2 buttons**). Match the event device name to the sample's `${name}`
-substitution and assign any of its 28 action sequences. This blueprint uses only
-firmware events; it has no legacy sensor/favorites inputs or mode selector.
-Allow the device to perform Home Assistant actions in its ESPHome integration
-settings. No automation is created or enabled by the sample.
+| Gesture | Step buttons | Other buttons |
+|---|---|---|
+| `tap` | one step and the event on each short release, including rapid taps | waits for the multi-click window (default 350 ms after release) |
+| `double` | not emitted | waits for the window; native single-tap action not executed |
+| `triple` | not emitted | fires on the third release; native single-tap action not executed |
+| `hold` | 800 ms; with no explicit hold action, repeats every 150 ms, no extra step on release | 800 ms |
 
-The separate `hatch-rest/touch-ring-favorites.yaml` blueprint keeps the original
-Rest touch-sensor/favorites behavior. If migrating an existing combined-blueprint
-event automation, recreate it with the Rest+ 2 blueprint and copy its device,
-lock and custom action settings before removing the old automation. Do not run
-both automations for the same controls.
+Explicit hold actions are release-only. Scene holds: [below](#on-device-scene-buttons).
+
+Blueprint: import `blueprints/automation/hatch-rest-plus-2/buttons.yaml` (**Hatch Rest+ 2 buttons**).
+
+1. Match the event device name to the config's `${name}` substitution.
+2. Assign any of its 28 action sequences.
+3. Allow the device to perform Home Assistant actions in its ESPHome integration settings.
+
+The example creates and enables no automation.
+
+The original Rest's touch-ring behaviour is a separate blueprint:
+[`hatch-rest/touch-ring-favorites.yaml`](original-rest-firmware.md#touch-ring-blueprint).
 
 ## Named presets
 
-The native API actions `store_preset(index, name)` and `apply_preset(index)` use
-slots **0–9** (`FAV0`–`FAV9`). In Home Assistant they appear under ESPHome with
-the device name prefix, for example `esphome.hatch_plus_store_preset`.
-
-Set the device how you want it, then call `store_preset` with the slot and name.
-This saves the night light's on/off, color and brightness, speaker volume,
-selected Stock Sound and Loop Sound setting, Show Clock setting, Clock Display
-on/off and brightness, and Display Text. It does not capture arbitrary streaming
-URLs. An empty name uses the slot label. Successful saves show `SAVn` once.
-Applying restores those settings, briefly shows the saved name (or `FAVn`), then
-returns to the saved clock or text. Presets persist across reboot; reboot does
-not apply one or start playback.
-
-For example, in Home Assistant Developer Tools → Actions:
+Actions `store_preset(index, name)` and `apply_preset(index)` use slots **0–9** (`FAV0`–`FAV9`). In Home Assistant
+they carry the device's name, which ends in the last six digits of its address (`hatch-a1b2c3` on the release
+image):
 
 ```yaml
-action: esphome.hatch_plus_store_preset
+action: esphome.hatch_a1b2c3_store_preset
 data:
   index: 1
   name: Bedtime
 ```
 
 ```yaml
-action: esphome.hatch_plus_apply_preset
+action: esphome.hatch_a1b2c3_apply_preset
 data:
   index: 1
 ```
 
-Names allow up to 32 UTF-8 bytes; Display Text allows up to 128 bytes.
-Preset storage and recall run on the device without Home Assistant or Wi-Fi;
-the clock still needs a valid time from the existing time source. Stock audio
-must already exist on the SD card.
+| | |
+|---|---|
+| Saved | night light on/off, colour and brightness; speaker volume; Stock Sound and Loop Sound; Show Clock; Clock Display on/off and brightness; Display Text |
+| Not saved | streaming URLs |
+| Store | shows `SAVn`. An empty name uses the slot label |
+| Apply | shows the name (or `FAVn`), then the saved clock or text |
+| Limits | name up to 32 UTF-8 bytes; Display Text up to 128 bytes |
 
-Existing favorite next/previous/play operations share these slots and restore
-a named preset when they encounter one; capturing an existing named slot
-refreshes its full snapshot and keeps its name. Ordinary long-press timing
-remains 800 ms; scene management uses the separate 5/10-second thresholds below.
-Toddler Lock is retained.
+- Presets persist across reboot; a reboot does not apply one or start playback.
+- Store and recall need no Home Assistant or Wi-Fi. Stock audio must be on the SD card.
+- Favorite next/previous/play share these slots. Capturing into a named slot keeps its name.
+- Toddler Lock is retained.
 
 ## On-device scene buttons
 
-Button mappings are configurable in `hatch_plus.buttons`; there is no fixed
-requirement to use the top or night-light button. The example uses:
+Mappings are set in `hatch_plus.buttons`. The example:
 
 ```yaml
 buttons:
@@ -97,83 +85,83 @@ buttons:
     tap: next
     hold: stop
   - name: night_light
-    tap: toggle_light
-    hold: manage_preset
+    tap: night_light
+    hold: none
 ```
 
-Set the top touch button's `tap` to `none` or another action to disable preset
-cycling. Put `hold: manage_preset` on the button you want to use for storage,
-or omit it to use only the API. It requires the `presets` entity references.
-Only one button may use `hold: manage_preset`, so a delete preview always
-identifies the one pending deletion.
+- `tap: none` on the touch button disables preset cycling.
+- `tap: night_light` gives that button a light of its own, as on the original; `toggle_light` switches the main
+  light instead.
+- No button saves or deletes favourites in the shipped config: they are kept from the page or Home Assistant.
+  `hold: manage_preset` adds that to one button (one only; it requires the `presets` entity references).
 
-A short top tap cycles through occupied slots, skipping deleted slots. On the
-configured save/delete button, release after **5 seconds but before 10 seconds**
-to capture the current settings into the first empty slot (`FAV0`–`FAV9`).
-The display shows `SAVn` for two seconds after release. Holding for **10 seconds**
-shows `DELn` while still held; releasing deletes that slot, never its name.
-The delete target is the current slot when the 10-second threshold is reached.
-A full store shows `FULL` rather than overwriting a scene. No selected scene
-shows `NONE` rather than deleting something else. Toddler Lock suppresses these
-button operations under the existing lock policy.
+| Gesture | Result |
+|---|---|
+| Short top tap | cycles through occupied slots |
+| With `hold: manage_preset`: released after **5 s but before 10 s** | saves to the first empty slot; shows `SAVn` for two seconds, or `FULL` |
+| With `hold: manage_preset`: held **10 s** | shows `DELn` while held; releasing deletes the slot current at the 10-second mark, never its name. No scene selected: `NONE` |
+
+Toddler Lock suppresses these.
 
 ## Audio
 
-Selecting a Stock Sound first disconnects the current Sendspin session, including
-paused sessions, so it releases the audio pipeline. This also applies when
-reselecting the same sound or recalling a local preset. Choosing None disconnects
-Sendspin and stops playback. Sendspin remains enabled and discoverable; remote
-playback can reconnect later. A replacement URI discards older queued playback
-requests for that pipeline rather than waiting behind a stale request.
+- Selecting a Stock Sound (also reselecting it, or recalling a local preset) disconnects the current Sendspin
+  session, paused ones too, turns Loop Sound on and plays the sound repeatedly.
+- None disconnects Sendspin and stops playback. Sendspin stays enabled and discoverable.
+- A new URI discards older queued requests for that pipeline.
+- Repeat mode is kept when switching from Sendspin or the internal playlist to local files.
+- Stock sounds use `hatch-library:///Rest_Sounds/wav/...` paths and must already be on the SD card.
 
-Selecting a Stock Sound turns Loop Sound on and plays that sound repeatedly.
-You may turn Loop Sound off afterward. Other/custom URLs retain the existing
-Loop Sound behavior. The player also retains repeat mode when switching from
-Sendspin/internal-playlist sources to local files. Stock sounds use `hatch-library:///Rest_Sounds/wav/...`
-paths; the corresponding stock sound files must already be available on the SD
-card. The example does not distribute those files or use Hatch account credentials.
+Reading the card:
+
+| | |
+|---|---|
+| `library_page` | lists the sound files on the card |
+| `library_read` | one file a piece at a time: base64, at most 3600 bytes a call, read-only |
+| Reply size | ESPHome cuts a reply's JSON at 5120 bytes, which limits the entries per `library_page` call |
+| `scripts/copy_from_card.py` | copies a sound off the card through Home Assistant; waits while the Hatch plays |
+
+## The Hatch's own web page
+
+Package `hatch-plus-web.yaml`: [web-page.md](web-page.md).
+
+## More entities and actions
+
+| | |
+|---|---|
+| **Light Effect** (select) | None, Rainbow, Candle, Ocean, Breathing or With the sound (brightness follows whatever plays, depth by **Pulse Strength**); one plays at a time. The **Rainbow** switch is on while the rainbow is the one |
+| **Time Zone** (text sensor, diagnostic) | the timezone in use and where it came from: [Timezone](web-page.md#timezone) |
+| **Schedule Decision** (text sensor) | what became of each schedule whose minute came: [the list](web-page.md#with-home-assistant) |
+| **Routine Step** (sensor) | the step of the routine that is on, -1 for none |
+| **Alarm Snooze** (sensor) | the minutes a snooze would give the alarm that is on now; 0 when there is none |
+| **Alarm Snoozed For** (sensor) | the whole minutes until a snoozed alarm is back, rounded up; 0 when none is snoozed |
+| **Travel Mode** (switch, release image) | [travel mode](web-page.md#travel-mode-rest). On takes the Hatch off the Wi-Fi: it is switched off at the Hatch |
+| **Firmware** (update, release image), **Automatic Updates**, **Early Updates**, **Update Address**, **Firmware Trial** | [updates](release.md#publish-an-update) |
+| `hatch_request`, `hatch_items` | used by the card: [the Hatch's own page](web-page.md#with-home-assistant) |
+| `recording_begin`, `recording_piece`, `recording_finish`, `recording_cancel` | a recording onto the card under `/Recordings` in base64 pieces over the ESPHome connection, so the Hatch need not reach Home Assistant; same name rules and limits as the page's upload; nothing is listed until `recording_finish` checks size and CRC-32 |
+| `library_fetch`, `library_fetch_status`, `library_fetch_cancel` | a `.mp3` or `.wav` from a plain-http address in the house onto the card under `/Downloaded` |
 
 ## Entity metadata
 
-Battery uses battery/%/measurement; power-presence flags use power. Raw codes
-have no measurement state class. Charge Enable Logic is an electrical level,
-not proof of charging current. The wireless icon is
-`mdi:battery-charging-wireless`; it does not assert actual charging. No heat
-class is inferred from raw status flags. Cache size uses data_size/MB/measurement.
+- Battery: battery / % / measurement. Power-presence flags: power. Cache size: data_size / MB / measurement. Raw
+  codes: no state class.
+- Charge Enable Logic is an electrical level and the wireless icon (`mdi:battery-charging-wireless`) a label:
+  neither shows charging current.
 
 ## Experimental power and peripheral components
 
-The sample uses the shared GPIO13/23 I²C bus for GreenPAK/receiver access;
-the load expander remains on GPIO0/22. The power schema requires `i2c_id`.
-`allow_control` (off by default) lets the component drive the stock load
-controller and battery management; the main example enables it, matching the
-deployed configuration. NVM programming stays opt-in (`allow_nvm_programming`,
-requires `allow_control`) and is off in all shipped configurations.
+Detail and limits: [rest-plus-power.md](rest-plus-power.md).
 
-Optional battery-report age/acceptance and owner-fault diagnostics are available.
-Acceptance is not proof of electrical validity; the fault indicator is not a
-complete battery-protection check. Battery and thermal histories use corrected
-rolling sums; thresholds are unchanged. GreenPAK programming needs separate
-explicit permission and recovery planning.
+| Setting | |
+|---|---|
+| I²C | GreenPAK and receiver on the shared GPIO13/23 bus; the load expander stays on GPIO0/22. The power schema requires `i2c_id` |
+| `allow_control` | off by default; drives the stock load controller and battery management. The main example enables it |
+| `allow_nvm_programming` | requires `allow_control`; off in all shipped configs. Leave it off |
+| Battery diagnostics | optional battery-report age/acceptance and owner-fault sensors |
+| Power-button shutdown | shows OFF, blanks the bottom indicators, then powers off. Wi-Fi goes off only after that succeeds and comes back if shutdown is cancelled |
 
-`hatch_accelerometer` exposes optional DA213 axes, tilt and orientation. Its
-`allow_initialization` defaults false (read-only discovery). The
-`hatch_plus_indicator_probe` component performs read-only register logging and
-creates no Home Assistant entities. The main example enables the accelerometer
-with initialization and `hatch_plus_indicator` for the three bottom status
-lights; it does not enable the read-only indicator probe. See
-[bottom indicator lights](rest-plus-indicators.md) for Automatic/manual behavior
-and limitations.
-
-The power-button shutdown path shows OFF above clock/source overlays and
-best-effort blanks bottom indicators before the final power-off transaction.
-Wi-Fi is disabled only after that transaction succeeds and is restored if a
-still-powered device cancels shutdown. Indicator cleanup cannot block battery
-protection. I2C success alone does not prove physical power removal.
-
-Builds and schema tests now require ESPHome 2026.10.0 (see
-`requirements-esphome.txt`); CI uses the same version.
-
-Host tests and compilation are not hardware-safety approval. Reboot/OTA/safe-mode,
-off/wake behavior, retained outputs after startup errors, actual charge current,
-thermal calibration and independent protection remain incompletely validated.
+| Component | What it does | In the main example |
+|---|---|---|
+| `hatch_accelerometer` | optional DA213 axes, tilt and orientation; `allow_initialization` defaults false (read-only discovery) | enabled, with initialization |
+| `hatch_plus_indicator` | the three bottom status lights: [bottom indicator lights](rest-plus-indicators.md) | enabled |
+| `hatch_plus_indicator_probe` | read-only register logging; no Home Assistant entities | not enabled |

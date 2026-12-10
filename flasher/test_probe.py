@@ -23,6 +23,26 @@ class ProbeTests(unittest.IsolatedAsyncioTestCase):
             client.write_gatt_char.assert_not_called()
         self.assertFalse((await read_device_info(self.client(model="Other"),"second"))["supported"])
 
+    async def test_route_follows_model_and_version_for_every_completed_install(self):
+        proven = [("RIOT Plus", "7.1.503", "state_rf"), ("RIOT Plus", "7.1.645", "wsup"),
+                  ("RIOT Plus", "7.1.649", "wsup"), ("RIOT Plus", "7.1.650", "wsup"), ("RIOT", "7.1.650", "wsup")]
+        for model, firmware, protocol in proven:
+            with self.subTest(model=model, firmware=firmware):
+                info = await read_device_info(self.client(firmware, model), "second")
+                self.assertEqual((info["protocol"], info["supported"], info["reason"]), (protocol, True, None))
+        for model, firmware, words in [("RIOT", "7.1.503", "choose a route by hand"),
+                                       ("RIOT", "7.1.345", "Hatch's app"), ("RIOT Plus", "7.1.345", "Hatch's app"),
+                                       ("RIOT Plus", "7.1.651", "choose a route by hand"),
+                                       ("RIOT Plus", "X.711.649-dirty", "choose a route by hand"),
+                                       ("Other", "7.1.650", "Unknown model")]:
+            with self.subTest(model=model, firmware=firmware):
+                info = await read_device_info(self.client(firmware, model), "second")
+                self.assertEqual((info["protocol"], info["supported"]), ("unsupported", False))
+                self.assertIn(words, info["reason"])
+                with self.assertRaisesRegex(ValueError, words):
+                    selected_protocol(info, {})
+                self.assertEqual(selected_protocol(info, {"protocol": "wsup"}), "wsup")
+
     async def test_probe_no_lease_no_update_and_failure_clears_old_probe(self):
         client=self.client()
         context=Mock()
@@ -34,6 +54,51 @@ class ProbeTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(app.device_info["protocol"],"state_rf")
         self.assertIsNone(app.lease)
         client.write_gatt_char.assert_not_called()
+
+class VerdictTests(unittest.TestCase):
+    def test_what_the_page_is_told_for_each_kind_of_hatch(self):
+        from stock_protocol import describe
+        for model, firmware, verdict, suggested in [
+                ("RIOT Plus", "7.1.650", "ready", "wsup"), ("RIOT Plus", "7.1.503", "ready", "state_rf"),
+                ("RIOT", "7.1.650", "ready", "wsup"), ("RIOT Plus", "7.1.345", "too_old", None),
+                ("RIOT", "7.1.345", "too_old", None), ("RIOT Plus", "7.1.651", "untested", "wsup"),
+                ("RIOT Plus", "7.1.600", "untested", "state_rf"), ("RIOT", "7.1.503", "untested", "state_rf"),
+                ("RIOT Plus", "X.711.649-dirty", "untested", "wsup"), ("Other", "7.1.650", "unknown_model", None)]:
+            with self.subTest(model=model, firmware=firmware):
+                info = describe(model, firmware)
+                self.assertEqual((info["verdict"], info["suggested"]), (verdict, suggested))
+                self.assertEqual(info["supported"], verdict == "ready")
+
+
+class InstallRecord(unittest.TestCase):
+    def payload(self):
+        payload = bytearray(80)
+        payload[32:36] = struct.pack("<I", 0xABCD5432)
+        return payload
+
+    def test_start_records_the_route_and_replies_fill_it_in(self):
+        app = Dashboard({}, "192.0.2.1", 8000)
+        app.payloads["esphome"] = self.payload()
+        app.images["esphome"] = {"sha256": "current", "bytes": 80}
+        app.devices = [{"address": "second", "wsup_service": True}]
+        app.device_info = {"address": "second", "protocol": "unsupported", "supported": False}
+        with patch.object(app, "check_advertise_address"), patch("server.threading.Thread"):
+            app.start("flash", {"address": "second", "image": "esphome", "confirm": True,
+                                "image_sha256": "current", "protocol": "state_rf"})
+        self.assertEqual(app.status()["install"]["route"], "state_rf")
+        self.assertEqual(app.status()["install"]["stage"], "connecting")
+        app.flash_reply({"result": "OK"})
+        app.flash_reply({"iotStatus": {"status": "TIME_FETCH_PASS"}})
+        install = app.status()["install"]
+        self.assertEqual((install["answer"], install["time"], install["cloud"]), ("OK", True, False))
+        app.flash_reply({"iotStatus": {"status": "SHADOW_CONNECT_PASS"}})
+        self.assertTrue(app.status()["install"]["cloud"])
+
+    def test_a_reply_with_no_install_under_way_changes_nothing(self):
+        app = Dashboard({}, "192.0.2.1", 8000)
+        app.flash_reply({"result": "OK"})
+        self.assertIsNone(app.status()["install"])
+
 
 class RequestTests(unittest.TestCase):
     def payload(self,version="2026.10.0"):

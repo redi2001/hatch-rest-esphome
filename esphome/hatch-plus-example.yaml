@@ -10,10 +10,25 @@ esphome:
   name_add_mac_suffix: true
   comment: 'Hatch Rest+ 2 ESPHome example build'
   on_boot:
+  # Starts are counted on the unit itself and written at once, so that a unit that restarts again and again shows
+  # it even when no restart lasts long enough to reach Home Assistant.
+  - priority: 600
+    then:
+    - lambda: |-
+        static ESPPreferenceObject pref = global_preferences->make_preference<uint32_t>(0x48535443UL);
+        uint32_t count = 0;
+        pref.load(&count);
+        count++;
+        pref.save(&count);
+        global_preferences->sync();
+        id(start_count).publish_state(count);
   - priority: -100
     then:
     - script.execute: update_display
     - lambda: id(sd_cache_source).set_enabled(id(sd_cache_enabled).state);
+    - lambda: id(brightness_scale).publish_state("stock");
+    - lambda: id(hatch_controller).set_volume_limit(id(player).volume_limit());
+    - lambda: id(accelerometer).set_shake_enabled(id(shake_action).current_option().str() != "Off");
 esp32:
   board: esp32dev
   flash_size: 16MB
@@ -21,15 +36,46 @@ esp32:
     type: esp-idf
     advanced:
       enable_ota_rollback: true
+    sdkconfig_options:
+      # Internet time lists three servers (see `time:`); the network stack was built to keep one and silently dropped
+      # the other two, so after a power cut without Home Assistant the clock and every schedule hung on the first.
+      CONFIG_LWIP_SNTP_MAX_SERVERS: "3"
 psram:
   mode: quad
   speed: 80MHz
+# The serial port: the same lines as before, eight times faster and with a larger buffer. At 115200 baud with 512
+# bytes of buffer a burst of lines (a start, Home Assistant connecting, a stream starting) made the main loop wait
+# 50-100 ms for the port. baud_rate 0 would also do, but then the clock display's port becomes UART0, where the
+# chip's own crash text goes.
 logger:
+  baud_rate: 921600
+  tx_buffer_size: 2048
 api:
   encryption:
     key: !secret encryption_key
   reboot_timeout: 0s
   actions:
+  - action: configure_local_controls
+    variables:
+      clock_24h: bool
+      clock_mode: int
+      clock_days: int
+      clock_start: int
+      clock_end: int
+      lock_mode: int
+      lock_days: int
+      lock_start: int
+      lock_end: int
+    then:
+    - lambda: |-
+        using namespace esphome::hatch_plus;
+        auto settings = id(hatch_controller).local_settings();
+        settings.clock_24h = clock_24h;
+        if (!assign_local_rule(settings.clock, clock_mode, clock_days, clock_start, clock_end) ||
+            !assign_local_rule(settings.lock, lock_mode, lock_days, lock_start, lock_end) ||
+            !id(hatch_controller).set_local_settings(settings)) {
+          ESP_LOGW("hatch", "Could not save clock and Child Lock settings");
+        }
   - action: send_text
     variables:
       message: string
@@ -50,6 +96,7 @@ api:
     then:
     - api.respond:
         success: !lambda |-
+          auto by_hand = id(hatch_controller).by_hand();  // quick fades: asked for by hand
           return id(hatch_controller).apply_preset(index);
         error_message: Preset apply failed; use a saved slot 0-9 and check device log
   - action: favorite_capture
@@ -60,6 +107,48 @@ api:
         success: !lambda |-
           return id(hatch_controller).capture(index);
         error_message: Favorite operation failed; check device log
+  # A clock level of a favourite's own: while that favourite is on, the clock is held at `brightness` (0-1, the
+  # clock light's own scale) instead of being as bright as the night light. 0 or less: the favourite leaves the
+  # clock to the Hatch again. Call it after the favourite is saved.
+  - action: favorite_clock
+    variables:
+      index: int
+      brightness: float
+    then:
+    - api.respond:
+        success: !lambda |-
+          return id(hatch_controller).set_favorite_clock(index, brightness);
+        error_message: No favourite in that slot
+  # What an editor calls a favourite: the Hatch's own page lists it by this name. On the touch ring a tap still
+  # shows the favourite's place (1, 2, 3 ...). Up to 32 bytes. Call it after the favourite is saved.
+  - action: favorite_name
+    variables:
+      index: int
+      name: string
+    then:
+    - api.respond:
+        success: !lambda |-
+          return id(hatch_controller).set_favorite_name(index, name);
+        error_message: No favourite in that slot, or not a name it can keep
+  # A length of the favourite's own: everything off `minutes` after it is started by hand (a tap, an app), kept and
+  # counted on the Hatch, so it ends without Home Assistant (0: it stays on). To the minute up to two hours, to ten
+  # minutes beyond. A schedule that starts the favourite uses its own length. Call it after the favourite is saved
+  # (store_preset starts a favourite afresh, without one).
+  - action: favorite_timer
+    variables:
+      index: int
+      minutes: int
+    then:
+    - api.respond:
+        success: !lambda |-
+          return id(hatch_controller).set_favorite_timer(index, minutes);
+        error_message: That favourite cannot take a length (no favourite there, or one with a plan made on the Hatch's page)
+  # The same hold, now, for a routine that Home Assistant runs step by step. 0 or less lets the clock go again.
+  - action: clock_hold
+    variables:
+      brightness: float
+    then:
+    - lambda: id(hatch_controller).hold_clock(brightness);
   - action: favorite_configure
     variables:
       index: int
@@ -76,6 +165,7 @@ api:
     then:
     - api.respond:
         success: !lambda |-
+          auto by_hand = id(hatch_controller).by_hand();  // quick fades: asked for by hand
           return id(hatch_controller).play(index);
         error_message: Favorite operation failed; check device log
   - action: favorite_erase
@@ -86,11 +176,36 @@ api:
         success: !lambda |-
           return id(hatch_controller).erase(index);
         error_message: Favorite operation failed; check device log
+  - action: routine_next_step
+    variables: {}
+    then:
+    - api.respond:
+        success: !lambda |-
+          return id(hatch_controller).next_routine_step();
+        error_message: No local routine is running
+  - action: routine_snooze
+    variables: {}
+    then:
+    - api.respond:
+        success: !lambda |-
+          return id(hatch_controller).snooze_schedule();
+        error_message: No wake-up alarm is available to snooze
+  - action: set_wake_alarms
+    variables:
+      enabled: bool
+    then:
+    - api.respond:
+        success: !lambda |-
+          auto settings = id(hatch_controller).local_settings();
+          settings.alarms_enabled = enabled;
+          return id(hatch_controller).set_local_settings(settings);
+        error_message: Could not save the alarm setting
   - action: favorite_next
     variables: {}
     then:
     - api.respond:
         success: !lambda |-
+          auto by_hand = id(hatch_controller).by_hand();  // quick fades: asked for by hand
           return id(hatch_controller).next();
         error_message: Favorite operation failed; check device log
   - action: favorite_previous
@@ -98,8 +213,182 @@ api:
     then:
     - api.respond:
         success: !lambda |-
+          auto by_hand = id(hatch_controller).by_hand();  // quick fades: asked for by hand
           return id(hatch_controller).previous();
         error_message: Favorite operation failed; check device log
+  # A schedule in entry `index` (0-7). An entry that holds a schedule keeps what this action does not name, also at
+  # other days or another time: its options (schedule_fade, schedule_sunrise, schedule_options, schedule_skip) and
+  # whether it is paused (schedule_pause). An empty entry gets a schedule without options that is not paused.
+  - action: schedule_set
+    variables:
+      index: int
+      days: int
+      hour: int
+      minute: int
+      slot: int
+      minutes: int
+    then:
+    - api.respond:
+        success: !lambda |-
+          return id(hatch_controller).set_schedule(index, days, hour, minute, slot, minutes);
+        error_message: Schedule not saved; check the values
+  # "Bedtime now": the schedule that would start next, within the next six hours, starts now and ends when it
+  # would have ended anyway. Its own minute then passes without starting it again.
+  - action: schedule_start_next
+    variables: {}
+    then:
+    - api.respond:
+        success: !lambda |-
+          return id(hatch_controller).start_next_schedule();
+        error_message: No schedule is due in the next six hours, or the Hatch does not know the time
+  # "A little longer": the end that is coming is put off by `minutes` (1-240); with everything off, the favourite
+  # that was last on comes back for that long.
+  - action: more_time
+    variables:
+      minutes: int
+    then:
+    - api.respond:
+        success: !lambda |-
+          return id(hatch_controller).more_time(minutes);
+        error_message: Nothing to give more time to (what is on has no end, or nothing has been on)
+  # A slow light at the two ends of that schedule: the light takes `fade_in` minutes to come up when it starts (a
+  # sunrise), and goes down to nothing over its last `fade_out` minutes (the sound stays until the end). 0 to 60, 0
+  # for none. Call it after schedule_set; schedule_clear takes it off.
+  - action: schedule_fade
+    variables:
+      index: int
+      fade_in: int
+      fade_out: int
+    then:
+    - api.respond:
+        success: !lambda |-
+          return id(hatch_controller).set_schedule_fades(index, fade_in, fade_out);
+        error_message: No schedule in that entry (0-7), or minutes outside 0-60
+  # The colours of a sunrise while that schedule's light comes up over its `fade_in` minutes: deep red, orange and
+  # amber, then the schedule's own colour (the brightness rises as without it). Does nothing without a fade_in, for
+  # a light that is off, or for the rainbow. Call it after schedule_set; schedule_clear takes it off.
+  - action: schedule_sunrise
+    variables:
+      index: int
+      sunrise: bool
+    then:
+    - api.respond:
+        success: !lambda |-
+          return id(hatch_controller).set_schedule_sunrise(index, sunrise);
+        error_message: No schedule in that entry (0-7)
+  # Two things a schedule can have besides its light fades (call after schedule_set; schedule_clear takes them
+  # off). sound_in: the sound comes up slowly over so many minutes, from a tenth of its volume (0-60; 0:
+  # as usual). once: the schedule runs one time and then pauses itself.
+  - action: schedule_options
+    variables:
+      index: int
+      sound_in: int
+      once: bool
+    then:
+    - api.respond:
+        success: !lambda |-
+          return id(hatch_controller).set_schedule_options(index, sound_in, once);
+        error_message: No schedule in that entry (0-7), or sound_in outside 0-60
+  # The schedule in that entry as a wake-up alarm: while it is on, a tap on the top snoozes it for `snooze_minutes`
+  # (0-60; 0: no snooze) and holding the top ends it. wake_alarm false makes it a plain schedule again. Call it
+  # after schedule_set and after its favourite was stored (storing the favourite anew takes the alarm off).
+  - action: schedule_alarm
+    variables:
+      index: int
+      wake_alarm: bool
+      snooze_minutes: int
+    then:
+    - api.respond:
+        success: !lambda |-
+          return id(hatch_controller).set_schedule_alarm(index, wake_alarm, snooze_minutes);
+        error_message: No schedule in that entry (0-7), snooze_minutes outside 0-60, or its favourite is a named preset
+  # Leave out the next `times` starts of a schedule ("not tomorrow": 1). 0 takes a skip off again.
+  - action: schedule_skip
+    variables:
+      index: int
+      times: int
+    then:
+    - api.respond:
+        success: !lambda |-
+          return id(hatch_controller).set_schedule_skip(index, times);
+        error_message: No schedule in that entry (0-7), or times outside 0-60
+  # A schedule switched off (kept, but not run) or on again. Nothing else pauses a schedule or takes the pause off,
+  # except "once" (schedule_options), which pauses it after its one run.
+  - action: schedule_pause
+    variables:
+      index: int
+      paused: bool
+    then:
+    - api.respond:
+        success: !lambda |-
+          return id(hatch_controller).set_schedule_paused(index, paused);
+        error_message: No schedule in that entry (0-7)
+  - action: schedule_clear
+    variables:
+      index: int
+    then:
+    - api.respond:
+        success: !lambda |-
+          return id(hatch_controller).clear_schedule(index);
+        error_message: Schedule not cleared
+  # The night light as it is now (colour and brightness) becomes what the night-light button turns on.
+  - action: night_light_capture
+    variables: {}
+    then:
+    - api.respond:
+        success: !lambda |-
+          return id(hatch_controller).capture_night_light();
+        error_message: Turn the night light on first, the way the button should have it
+    - component.update: night_button_light
+  # The same from values, without lighting the Hatch: red, green, blue and white 0..255 (no colour at all: white
+  # alone), brightness in per cent.
+  - action: night_light_set
+    variables:
+      red: int
+      green: int
+      blue: int
+      white: int
+      brightness: int
+    then:
+    - api.respond:
+        success: !lambda |-
+          return id(hatch_controller).set_night_light(red / 255.0f, green / 255.0f, blue / 255.0f, white / 255.0f,
+                                                      brightness / 100.0f);
+        error_message: Not a light the night-light button can have
+    - component.update: night_button_light
+  # The same as a tap on the night-light button.
+  - action: night_light_toggle
+    variables: {}
+    then:
+    - lambda: id(hatch_controller).night_light_toggle();
+  # A press (pressed: true) or a release of one of the buttons, as if by hand: touch, volume_up, volume_down,
+  # night_light, brightness_up, brightness_down, bottom. For checking the buttons from Home Assistant.
+  - action: button_event
+    variables:
+      button_name: string
+      pressed: bool
+    then:
+    - lambda: id(hatch_controller).button_event(button_name, pressed);
+  - action: ring_count_set
+    variables:
+      count: int
+    then:
+    - api.respond:
+        success: !lambda |-
+          return id(hatch_controller).set_ring_count(count);
+        error_message: Ring size not saved
+  # Continue the sound that is playing from another place: seconds from its start, and the length the caller
+  # believes it has (0 if unknown; used for files that do not say). Card files and web streams, not Sendspin.
+  - action: media_seek
+    variables:
+      position: float
+      duration: float
+    then:
+    - api.respond:
+        success: !lambda |-
+          if (!(position >= 0.0f) || !(duration >= 0.0f) || position > 86400.0f || duration > 86400.0f) return false;
+          return id(sd_cache_source).seek(uint32_t(position * 1000.0f), uint32_t(duration * 1000.0f));
+        error_message: Nothing is playing that can be moved
   - action: library_page
     variables:
       directory: string
@@ -124,23 +413,144 @@ api:
             item["is_directory"] = entry.is_directory;
             item["size_bytes"] = entry.size_bytes;
           }
+  # One piece of a sound file on the card, base64. Read-only, and only the files library_page lists. It is there to
+  # copy sounds that exist nowhere but on the card (scripts/copy_from_card.py asks piece after piece). At most 3600
+  # bytes a call: ESPHome cuts a reply's JSON at 5120 bytes.
+  - action: library_read
+    variables:
+      path: string
+      offset: int
+      length: int
+    then:
+    - api.respond:
+        data: !lambda |-
+          auto chunk = id(sd_cache_source).library_read(path, offset, length);
+          root["error"] = chunk.error;
+          root["size_bytes"] = chunk.size_bytes;
+          root["offset"] = offset;
+          root["length"] = chunk.data.size();
+          root["data"] = base64_encode(chunk.data.data(), chunk.data.size());
+  # A sound file from a web address in the house onto the card, under /Downloaded: how a Hatch is given the sounds
+  # another one has (sd_cache/library_fetch.h). It runs beside everything else; library_fetch_status says how far it
+  # is. Only plain http, only .mp3 and .wav, and an existing file is only replaced when asked.
+  # The one other place it writes: /Recordings/<name>, a person's own recording (sd_cache/recordings.h), which an
+  # older Home Assistant app hands over this way (now: recording_begin and the pieces, below); the Hatch's own page
+  # takes one directly.
+  - action: library_fetch
+    variables:
+      url: string
+      path: string
+      replace: bool
+    then:
+    - api.respond:
+        data: !lambda |-
+          const std::string error = id(sd_cache_source).library_fetch(url, path, replace);
+          root["started"] = error.empty();
+          root["error"] = error;
+  - action: library_fetch_status
+    variables: {}
+    then:
+    - api.respond:
+        data: !lambda |-
+          const auto status = id(sd_cache_source).library_fetch_status();
+          root["state"] = esphome::sd_cache::fetch::state_name(status.state);
+          root["received"] = status.received;
+          root["total"] = status.total;
+          root["path"] = status.path;
+          root["error"] = status.error;
+  - action: library_fetch_cancel
+    variables: {}
+    then:
+    - lambda: id(sd_cache_source).library_fetch_cancel();
+  # A person's own recording onto the card in pieces, for a home network where the Hatch may not reach Home Assistant
+  # but Home Assistant reaches the Hatch (sd_cache/recording_pieces.h). The same file, name and limits as on the
+  # Hatch's page; one at a time; nothing is listed until recording_finish has put it in place.
+  #   recording_begin: `name` as the phone has it, `size` in bytes, `crc` the file's CRC-32 as eight hex digits (or
+  #     "" for none). Reply: `transfer` (the number the other three take), `path` (where it will be), `piece` (the
+  #     most bytes one piece may hold).
+  #   recording_piece: `b64` is the piece as base64, `offset` where it starts. Reply: `next`, where the Hatch is
+  #     now (a piece that does not start there takes nothing: send from `next`); `wait` true when the card was
+  #     still writing and nothing was taken.
+  #   recording_finish: checks the size and the checksum and gives the file its name (`path`); `wait` as above.
+  #   Every reply has `error`: "" when it went well, else what to tell the person, and the transfer is over.
+  - action: recording_begin
+    supports_response: only
+    variables:
+      name: string
+      size: int
+      crc: string
+    then:
+    - api.respond:
+        data: !lambda |-
+          const auto reply = id(sd_cache_source).recording_pieces_begin(name, size, crc);
+          root["error"] = reply.error;
+          root["transfer"] = reply.transfer;
+          root["path"] = reply.path;
+          root["next"] = reply.next;
+          root["piece"] = esphome::sd_cache::recordings::pieces::PIECE_BYTES;
+  - action: recording_piece
+    supports_response: only
+    variables:
+      transfer: int
+      offset: int
+      b64: string
+    then:
+    - api.respond:
+        data: !lambda |-
+          const auto reply = id(sd_cache_source).recording_pieces_put(transfer, offset, b64.c_str(), b64.size());
+          root["error"] = reply.error;
+          root["next"] = reply.next;
+          root["wait"] = reply.wait;
+  - action: recording_finish
+    supports_response: only
+    variables:
+      transfer: int
+    then:
+    - api.respond:
+        data: !lambda |-
+          const auto reply = id(sd_cache_source).recording_pieces_finish(transfer);
+          root["error"] = reply.error;
+          root["next"] = reply.next;
+          root["wait"] = reply.wait;
+          root["path"] = reply.path;
+  - action: recording_cancel
+    variables:
+      transfer: int
+    then:
+    - lambda: id(sd_cache_source).recording_pieces_cancel(transfer);
 ota:
 - platform: esphome
+  id: esphome_ota
   encryption: {}
 safe_mode: null
 wifi:
   ssid: !secret wifi_ssid
   password: !secret wifi_password
   reboot_timeout: 0s
+# The clock is used only once it is known since this start (hatch_controller.clock_set()): set by either time source
+# below or by hand from the unit's page, or kept through a restart by the controller itself (its time anchor). What
+# the chip keeps by itself through a restart is not used: it can be seconds or minutes out (on the trial unit,
+# 2026-11-23: 08:29 when it was 08:49; 2026-12-08: 32 s behind, and two minutes ahead).
 time:
+# Two sources for the clock: Home Assistant, and internet time (below) for when Home Assistant is not reachable,
+# for instance after a power cut. Both set the same clock. The Hatch's own schedules need local time: if the machine
+# that builds this is not in the Hatch's timezone, add `timezone: <Area/City>` to both entries.
 - platform: homeassistant
   id: ha_time
   on_time_sync:
+  - lambda: id(hatch_controller).mark_clock_set();
   - script.execute: update_display
-  on_time:
-  - seconds: 0
-    then:
-    - script.execute: update_display
+- platform: sntp
+  id: sntp_time
+  servers:
+  - pool.ntp.org
+  - time.cloudflare.com
+  - time.google.com
+  on_time_sync:
+  # Only when the internet's time has really arrived: this also fires once at the first pass after every start, on
+  # the strength of a clock that merely reads a possible time.
+  - lambda: if (esphome::hatch_plus::internet_time_arrived()) id(hatch_controller).mark_clock_set();
+  - script.execute: update_display
 hatch_expander:
 - id: io_exp
   sda: GPIO0
@@ -154,8 +564,13 @@ output:
   type: float
   write_action:
   - lambda: |-
-      const auto level = static_cast<uint8_t>(roundf(state * 15.0f));
-      id(clock_display).set_brightness(15 - level);
+      // As the original firmware: its clock setting in 21 steps (the setting times 21, cut down). 0 is off.
+      if (!(state > 0.0f)) {
+        id(clock_display).set_brightness(15);
+        return;
+      }
+      const uint32_t setting = state >= 1.0f ? 65535u : static_cast<uint32_t>(state * 65535.0f + 0.5f);
+      id(clock_display).set_brightness_step(static_cast<uint8_t>((setting * 21u) >> 16));
 - platform: ledc
   id: ch_r
   channel: 0
@@ -183,21 +598,28 @@ output:
   frequency: 19500Hz
   max_power: 25%
 light:
+# The three indicators are on the underside. Like the original firmware, their automatic status is dark while the
+# Hatch stands upright (upright_id) and shows when it is tipped.
 - platform: hatch_plus_indicator
   id: wifi_indicator
   name: Wi-Fi Indicator
   indicator: wifi
   hatch_plus_power_id: plus_power_diagnostics
+  upright_id: upright_sensor
+  # Yellow: Wi-Fi without Home Assistant (the original: Wi-Fi without its cloud). Green: connected.
+  connected_id: ha_connected
 - platform: hatch_plus_indicator
   id: battery_indicator
   name: Battery Indicator
   indicator: battery
   hatch_plus_power_id: plus_power_diagnostics
+  upright_id: upright_sensor
 - platform: hatch_plus_indicator
   id: lock_indicator
   name: Toddler Lock Indicator
   indicator: lock
   hatch_plus_power_id: plus_power_diagnostics
+  upright_id: upright_sensor
   hatch_plus_id: hatch_controller
 - platform: monochromatic
   id: clock_light
@@ -207,19 +629,63 @@ light:
   gamma_correct: 1.0
   default_transition_length: 0s
   restore_mode: RESTORE_DEFAULT_ON
+  # Where the original's clock setting was on the units this was written for: a quarter, its sixth step of 21.
   initial_state:
-    brightness: 0.733333
-- platform: rgbw
+    brightness: 0.25
+# The night light has the original firmware's brightness curve (5 % here is the light of 5 % there; the lowest
+# settings stay visible) and fades in light, as the original does: see components/hatch_night_light. Otherwise this
+# is ESPHome's rgbw light without colour interlock.
+- platform: hatch_night_light
   id: night_light
+  # The light's own part (its colour curve and its effects), which hatch_plus asks which effect plays (night_light_id).
+  output_id: night_light_output
   icon: mdi:lightbulb-night
   name: Night Light
   red: ch_r
   green: ch_g
   blue: ch_b
   white: ch_w
-  color_interlock: false
+  # The original firmware's rainbow (red, green, blue and round again), played by the light itself.
+  rainbow_switch:
+    id: rainbow_switch
+    name: Rainbow
+  # The light's own effects in one place: None, Rainbow, Candle, Ocean, Breathing, With the sound. One plays at a
+  # time; the Rainbow switch above is on while the rainbow is the one. A favourite and a schedule remember which was
+  # playing.
+  effect_select:
+    id: light_effect
+    name: Light Effect
+  # "With the sound": the light's colour, its brightness following whatever the speaker plays (the card, a stream,
+  # Music Assistant), measured before the volume and lined up with what is heard. Pulse Strength is the depth.
+  # While nothing plays it holds the brightness that is set.
+  follows_sound:
+    level: !lambda |-
+      return id(player).audio_flowing() ? id(player).get_audio_level() : -1.0f;
+    depth: !lambda |-
+      return id(pulse_strength).state / 100.0f;
   restore_mode: RESTORE_DEFAULT_OFF
   default_transition_length: 1s
+  effects:
+  # Brightness follows the sound now leaving the speaker. Pulse Strength (0-100) sets how far: the valleys go down
+  # to between 14 % (at 0) and nearly none (at 100) of the light that was set, and the peaks get sharper as it
+  # rises. It never goes above the set brightness, and nothing is published or saved while it runs. (The power of
+  # 1.4 keeps the depth it had before the light took the original's brightness curve, which squares the number.)
+  - lambda:
+      name: Sound pulse
+      update_interval: 33ms
+      lambda: |-
+        static float base = 1.0f, last = -1.0f;
+        const float current = id(night_light).remote_values.get_brightness();
+        if (initial_run || fabsf(current - last) > 0.004f) base = current;  // someone changed the brightness
+        const float strength = clamp(id(pulse_strength).state / 100.0f, 0.0f, 1.0f);
+        const float low = 0.5f - 0.45f * strength;
+        last = base * powf(low + (1.0f - low) * powf(id(player).get_audio_level(), 1.0f + strength), 1.4f);
+        auto call = id(night_light).make_call();
+        call.set_brightness(last);
+        call.set_transition_length(50);
+        call.set_publish(false);
+        call.set_save(false);
+        call.perform();
 i2s_audio:
 - id: i2s_out
   i2s_lrclk_pin: GPIO25
@@ -260,6 +726,24 @@ media_player:
     - sendspin_source
     format: NONE
 select:
+# What shaking the Hatch does (hard, for about a second; see hatch_accelerometer's on_shake). "Off": the motion
+# sensor is not read for it at all. Nothing happens while the Child Lock is on. Kept on the Hatch.
+- platform: template
+  id: shake_action
+  name: Shake
+  icon: mdi:vibrate
+  entity_category: config
+  optimistic: true
+  restore_value: true
+  initial_option: "Off"
+  options:
+  - "Off"
+  - Night light
+  - Rainbow
+  - Next favourite
+  - Everything off
+  on_value:
+  - lambda: id(accelerometer).set_shake_enabled(x != "Off");
 - platform: template
   id: stock_sound
   name: Stock Sound
@@ -283,8 +767,9 @@ select:
   - Rockabye
   set_action:
   - lambda: |-
-      // Local playback must release Sendspin even when its remote group is paused.
-      id(sendspin_hub).disconnect_from_server(sendspin::SendspinGoodbyeReason::USER_REQUEST);
+      // Sendspin (Music Assistant, Spotify) is not disconnected here any more. Saying goodbye on every local sound
+      // made Music Assistant drop the Hatch until its next reboot. The player now asks Sendspin to stop like any
+      // other source (it leaves its group), and takes the speaker from it after 2 s if it holds on without playing.
       if (x == "None") {
         id(player).make_call().set_command(media_player::MEDIA_PLAYER_COMMAND_STOP).perform();
         return;
@@ -306,6 +791,37 @@ select:
       id(loop_sound).turn_on();
       id(player).make_call().set_command(media_player::MEDIA_PLAYER_COMMAND_REPEAT_ONE).perform();
       id(player).make_call().set_media_url("hatch-library:///Rest_Sounds/wav/" + filename).perform();
+number:
+# The loudest the volume can be set, by anything: the buttons, an app, a favourite, a schedule, a phone's volume
+# through Spotify. 100 = no limit. Kept on the Hatch. Levels below it are unchanged.
+- platform: template
+  id: volume_limit
+  name: Loudest Volume
+  icon: mdi:volume-high
+  entity_category: config
+  unit_of_measurement: "%"
+  min_value: 10
+  max_value: 100
+  step: 5
+  update_interval: 60s
+  lambda: return std::round(id(player).volume_limit() * 100.0f);
+  set_action:
+  - lambda: |-
+      id(player).set_volume_limit(x / 100.0f);
+      id(hatch_controller).set_volume_limit(id(player).volume_limit());
+  - component.update: volume_limit
+# How far the night light's "Sound pulse" effect swings: 0 = gentle, 100 = deep valleys and sharp peaks.
+- platform: template
+  id: pulse_strength
+  name: Pulse Strength
+  icon: mdi:pulse
+  entity_category: config
+  optimistic: true
+  restore_value: true
+  initial_value: 80
+  min_value: 0
+  max_value: 100
+  step: 5
 switch:
 - platform: template
   id: loop_sound
@@ -347,6 +863,15 @@ switch:
   - script.execute: update_display
   on_turn_off:
   - script.execute: update_display
+# While on (the default), the clock is kept as bright as the night light: a dim room has a dim clock. Off: the
+# clock's own brightness applies. Either way a favourite no longer changes the clock's light.
+- platform: template
+  id: clock_follows_light
+  name: Clock Follows Light
+  icon: mdi:brightness-auto
+  optimistic: true
+  restore_mode: RESTORE_DEFAULT_ON
+  entity_category: config
 - platform: template
   id: toddler_lock
   icon: mdi:lock
@@ -359,6 +884,40 @@ switch:
   on_turn_off:
   - lambda: id(hatch_controller).set_child_lock(false);
 binary_sensor:
+# The card with the sounds did not mount (it is tried again by itself: after 5 s, 15 s, a minute, then every five
+# minutes; while that lasts every sound from the card is refused), or it mounted and now fails: two read or write
+# errors in a row, until a read succeeds again.
+- platform: template
+  name: Card Problem
+  device_class: problem
+  entity_category: diagnostic
+  lambda: return id(sd_cache_source).card_problem();
+# The task that plays, or the one that mounts the card, has not ended when it should have. While this is on every new
+# sound is refused; only a restart of the unit ends it. (Nothing watched these tasks before.)
+- platform: template
+  name: Sound Task Stuck
+  device_class: problem
+  entity_category: diagnostic
+  lambda: return id(sd_cache_source).task_stuck();
+# A stream from the network broke off and the unit is asking for the rest (for up to two minutes; on the evening of
+# 2026-11-22 a Wi-Fi drop was picked up in 7 s). The player stays "playing" meanwhile so that Home Assistant and Music
+# Assistant do not take the sound as ended; the room may be silent once what was buffered has run out.
+- platform: template
+  name: Stream Reconnecting
+  icon: mdi:wifi-sync
+  entity_category: diagnostic
+  lambda: return id(sd_cache_source).reconnecting();
+# Connected to Home Assistant (for the Wi-Fi indicator's colour).
+- platform: status
+  id: ha_connected
+# On while the clock is held at a level of what is playing (a favourite's own clock level, or clock_hold) instead of
+# being as bright as the night light: an app can show why the clock does not follow.
+- platform: template
+  id: clock_held
+  name: Clock Held
+  icon: mdi:clock-check-outline
+  entity_category: diagnostic
+  lambda: return id(hatch_controller).clock_held();
 - platform: gpio
   id: btn_volume_up
   entity_category: diagnostic
@@ -490,16 +1049,63 @@ script:
 - id: update_display
   mode: queued
   then:
-  - lambda: "if (!id(show_clock).state) {\n  id(clock_display).show_scrolling_text(id(display_text).state);\n  return;\n}\n\
-      auto t = id(ha_time).now();\nif (!t.is_valid()) return;\nint h = t.hour % 12;\nif (h == 0) h = 12;\nid(clock_display).show_time(h,\
-      \ t.minute);"
+  - lambda: |-
+      id(hatch_controller).settle_clock();
+      const auto now = id(ha_time).now();
+      const bool valid = now.is_valid() && id(hatch_controller).clock_set();
+      static bool had_time = false;
+      id(hatch_controller).refresh_local_settings(valid ? now.day_of_week : 0, valid ? now.hour * 60 + now.minute : 0);
+      if (!id(show_clock).state) {
+        id(clock_display).show_scrolling_text(id(display_text).state);
+      } else if (!id(hatch_controller).clock_policy_visible()) {
+        id(clock_display).show_text("");
+      } else if (!valid) {
+        if (!had_time) id(clock_display).show_text("----");
+      } else {
+        had_time = true;
+        const bool clock_24h = id(hatch_controller).local_settings().clock_24h != 0;
+        const int hour = clock_24h ? now.hour : (now.hour + 11) % 12 + 1;
+        id(clock_display).show_time(hour, now.minute, true, clock_24h);
+      }
+# Health readings for a Hatch that cannot be opened and cannot go back to an earlier build: why it last started
+# (a text sensor below; anything but "software" or "power on" is a restart nobody asked for) and its memory (sensors
+# below), read once a minute.
+debug:
+  update_interval: 60s
 sensor:
+# Published by the 1 s interval below when it changes (it was sent every second, changed or not).
 - platform: template
+  id: current_favorite_sensor
   name: Current Favorite
   icon: mdi:star
   accuracy_decimals: 0
-  update_interval: 1s
-  lambda: return id(hatch_controller).current_favorite();
+  update_interval: never
+# The step of the routine that is on now: 0 for its first, -1 when what is on has no steps of its own or nothing
+# is on. Published by the 1 s interval below when it changes. (Home Assistant starts a step's playlist by it.)
+- platform: template
+  id: routine_step_sensor
+  name: Routine Step
+  icon: mdi:debug-step-over
+  accuracy_decimals: 0
+  update_interval: never
+# The minutes a snooze would give the wake-up alarm that is on now (routine_snooze); 0 when there is none to
+# snooze. Published by the 1 s interval below when it changes.
+- platform: template
+  id: alarm_snooze_sensor
+  name: Alarm Snooze
+  icon: mdi:alarm-snooze
+  unit_of_measurement: min
+  accuracy_decimals: 0
+  update_interval: never
+# The whole minutes until a snoozed wake-up alarm is back, rounded up; 0 when none is snoozed. Published by the 1 s
+# interval below when it changes.
+- platform: template
+  id: alarm_snoozed_sensor
+  name: Alarm Snoozed For
+  icon: mdi:alarm-snooze
+  unit_of_measurement: min
+  accuracy_decimals: 0
+  update_interval: never
 - platform: wifi_signal
   name: Wi-Fi Signal
   icon: mdi:wifi
@@ -509,6 +1115,68 @@ sensor:
   name: Uptime
   icon: mdi:timer-outline
   entity_category: diagnostic
+# Health (see `debug:`): the memory that is free, the least it has been since the start, the largest piece of it in
+# one block, and how long one round of the main loop takes. A leak shows as the first two going down over days.
+- platform: debug
+  free:
+    name: Memory Free
+    entity_category: diagnostic
+  min_free:
+    name: Memory Free Lowest
+    entity_category: diagnostic
+  block:
+    name: Memory Largest Block
+    entity_category: diagnostic
+  loop_time:
+    name: Loop Time
+    entity_category: diagnostic
+# Starts of this unit since the counter came with its firmware (see on_boot).
+- platform: template
+  id: start_count
+  name: Start Count
+  icon: mdi:counter
+  state_class: total_increasing
+  accuracy_decimals: 0
+  entity_category: diagnostic
+  update_interval: never
+# The chip behind the buttons and the light, amplifier and card enables, since the start: bus transactions that
+# failed, and reads of the buttons that failed or did not agree (the last state is kept then, so a button can seem
+# stuck). They were only in the start-up log.
+- platform: template
+  name: Button Bus Errors
+  icon: mdi:counter
+  state_class: total_increasing
+  accuracy_decimals: 0
+  entity_category: diagnostic
+  update_interval: 60s
+  lambda: return id(io_exp).bus_errors();
+- platform: template
+  name: Button Read Failures
+  icon: mdi:counter
+  state_class: total_increasing
+  accuracy_decimals: 0
+  entity_category: diagnostic
+  update_interval: 60s
+  lambda: return id(io_exp).read_failures();
+# Read and write errors on the card since the start (a file that is not there is not one), and the room left on it.
+- platform: template
+  name: Card Errors
+  icon: mdi:micro-sd
+  state_class: total_increasing
+  accuracy_decimals: 0
+  entity_category: diagnostic
+  update_interval: 60s
+  lambda: return id(sd_cache_source).card_errors();
+- platform: template
+  name: Card Free Space
+  icon: mdi:micro-sd
+  device_class: data_size
+  state_class: measurement
+  unit_of_measurement: MB
+  accuracy_decimals: 0
+  entity_category: diagnostic
+  update_interval: 60s
+  lambda: return id(sd_cache_source).card_free_mb();
 - platform: template
   name: SD Cache Used
   icon: mdi:micro-sd
@@ -527,6 +1195,103 @@ sensor:
   entity_category: diagnostic
   update_interval: 60s
   lambda: return id(sd_cache_source).cache_files();
+# Where the sound playing from the card or the web is, how long it runs when the file says, and what it is.
+# Published by the interval below: at once when the position jumps (a new sound, a seek, a repeat, a pause),
+# otherwise every ten seconds; Home Assistant counts on from the last value while the speaker is playing.
+- platform: template
+  id: media_position
+  name: Media Position
+  icon: mdi:progress-clock
+  device_class: duration
+  unit_of_measurement: s
+  accuracy_decimals: 1
+  update_interval: never
+- platform: template
+  id: media_duration
+  name: Media Duration
+  icon: mdi:timer-sand-complete
+  device_class: duration
+  unit_of_measurement: s
+  accuracy_decimals: 1
+  update_interval: never
+text_sensor:
+- platform: debug
+  reset_reason:
+    id: restart_reason
+    name: Restart Reason
+    icon: mdi:restart-alert
+    entity_category: diagnostic
+# Which motion sensor this board has: "DA213 at 0x27", or "MSA311 at 0x62" on hardware 8.0.1.
+- platform: template
+  name: Motion Sensor Part
+  icon: mdi:chip
+  entity_category: diagnostic
+  update_interval: 60s
+  lambda: return id(accelerometer).part_text();
+- platform: template
+  id: now_playing
+  name: Now Playing
+  icon: mdi:music-note
+  update_interval: never
+# What the Hatch decided about a schedule (hatch_plus/decisions.h): "<count> <entry> <date> <time> <decision>", for
+# example "12 3 2026-03-08 06:30 started". One line for every schedule whose minute comes (started, early, already,
+# skipped, alarms_off, waiting, empty, missed, second, failed) and for what becomes of a run (snoozed, back, ended,
+# stopped). Published by the 1 s interval below, one line a second.
+- platform: template
+  id: schedule_decision
+  name: Schedule Decision
+  icon: mdi:calendar-check
+  update_interval: never
+# What the night-light button turns on: "red,green,blue,white,brightness" (0..255 four times, then per cent).
+- platform: template
+  id: night_button_light
+  name: Night-Light Button Light
+  icon: mdi:lightbulb-night
+  entity_category: diagnostic
+  update_interval: 60s
+  lambda: return id(hatch_controller).night_light_text();
+# Says that the night light's brightness is on the original firmware's scale. The Hatch app reads it to convert
+# the brightness of routines it stored before that, once.
+- platform: template
+  id: brightness_scale
+  name: Brightness Scale
+  icon: mdi:brightness-percent
+  entity_category: diagnostic
+  update_interval: never
+interval:
+- interval: 1s
+  then:
+  - lambda: |-
+      // The schedules stored on the Hatch run from here, without Home Assistant: the controller reads the clock
+      // (its time_id), looks at each minute once, and publishes its sensors (HatchPlus::clock_tick()).
+      if (id(hatch_controller).clock_tick()) id(update_display).execute();
+      static esphome::sd_cache::PositionReporter reporter;
+      static uint32_t sent_duration = UINT32_MAX;
+      static std::string sent_uri = "?";
+      const int32_t position = id(sd_cache_source).position_ms();
+      if (reporter.due(millis(), position, id(sd_cache_source).is_moving()))
+        id(media_position).publish_state(position < 0 ? NAN : position / 1000.0f);
+      const uint32_t duration = id(sd_cache_source).duration_ms();
+      if (duration != sent_duration) {
+        sent_duration = duration;
+        id(media_duration).publish_state(duration == 0 ? NAN : duration / 1000.0f);
+      }
+      const std::string &uri = id(sd_cache_source).current_uri();
+      if (uri != sent_uri) {
+        sent_uri = uri;
+        id(now_playing).publish_state(uri);
+      }
+- interval: 2s
+  then:
+  - lambda: |-
+      if (!id(plus_power_diagnostics).rest_board()) return;
+      static bool started = false;
+      if (!started) { started = true; id(rest_status_leds).start(); }
+      const bool joined = wifi::global_wifi_component != nullptr && wifi::global_wifi_component->is_connected();
+      const uint8_t wifi_colour = joined ? hatch_status_led::COLOUR_GREEN : hatch_status_led::COLOUR_RED;
+      const uint8_t lock_colour = id(hatch_controller).get_child_lock() ? hatch_status_led::COLOUR_RED : hatch_status_led::COLOUR_OFF;
+      if (id(rest_status_leds).get(0) != wifi_colour) id(rest_status_leds).set(0, wifi_colour);
+      if (id(rest_status_leds).get(1) != lock_colour) id(rest_status_leds).set(1, lock_colour);
 button:
 - platform: template
   name: Clear SD Cache
@@ -534,6 +1299,11 @@ button:
   entity_category: config
   on_press:
   - lambda: id(sd_cache_source).clear_cache();
+# Restarts the Hatch from Home Assistant (there was no way to do that short of sending new firmware).
+- platform: restart
+  name: Restart
+  icon: mdi:restart
+  entity_category: config
 external_components:
 - source:
     type: local
@@ -547,6 +1317,14 @@ external_components:
   - hatch_accelerometer
   - hatch_plus_power
   - hatch_plus_indicator
+  - hatch_night_light
+  - hatch_status_led
+# On a Hatch Rest (found at the start by hatch_plus_power) the two status lights sit where the Rest+ has its second
+# I2C bus. They are left alone unless the board is a Rest: then Wi-Fi shows green when joined and red when not, and
+# the lock light is red while the Child Lock is on.
+hatch_status_led:
+  id: rest_status_leds
+  auto_start: false
 # Shared Plus peripheral owner (stock physical port1). The GreenPAK and DA213 accelerometer sit on
 # this bus; pull-ups are external, so the ESP32's internal ones stay off.
 i2c:
@@ -563,19 +1341,54 @@ hatch_accelerometer:
   id: accelerometer
   hatch_expander_id: io_exp
   allow_initialization: true
+  # Read every second as before (Upright needs it). Home Assistant is told when a reading has moved by more than
+  # the sensor's own jitter (0.01 g at rest, spikes to 0.05) and once a minute otherwise: at rest that was a new row
+  # in its database every second for each of the four, about 300,000 a day per Hatch.
   acceleration_x:
     name: Acceleration X
+    filters: &motion_filter
+    - or:
+      - throttle: 60s
+      - delta: 0.1
   acceleration_y:
     name: Acceleration Y
+    filters: *motion_filter
   acceleration_z:
     name: Acceleration Z
+    filters: *motion_filter
   upright:
+    id: upright_sensor
     name: Upright
   not_upright:
     name: Not Upright
   tilt_angle:
     name: Tilt Angle
+    filters:
+    - or:
+      - throttle: 60s
+      - delta: 5.0
   update_interval: 1s
+  # Shaken hard for about a second. What that does is the "Shake" select's choice; the Child Lock keeps it from
+  # doing anything, as it does the buttons.
+  on_shake:
+  - lambda: |-
+      if (id(hatch_controller).get_child_lock()) return;
+      const std::string what = id(shake_action).current_option().str();
+      if (what == "Night light") {
+        id(hatch_controller).night_light_toggle();
+      } else if (what == "Rainbow") {
+        if (id(rainbow_switch).state) {
+          id(rainbow_switch).turn_off();
+          id(night_light).turn_off().perform();
+        } else {
+          id(night_light).turn_on().perform();
+          id(rainbow_switch).turn_on();
+        }
+      } else if (what == "Next favourite") {
+        id(hatch_controller).next();
+      } else if (what == "Everything off") {
+        id(hatch_controller).stop();
+      }
 
 hatch_plus_power:
   i2c_id: plus_bus1
@@ -589,31 +1402,149 @@ hatch_plus_power:
   speaker_id: spk
   display_id: clock_display
   pwm_channels: [0, 1, 2, 3]
+  # The power step runs every 0.87 s and publishes these each time. Home Assistant is told when one changes and
+  # once a minute otherwise (the report's age flickered between 0 and 1 ms: thousands of rows a day for nothing).
   battery_percent:
     name: Battery
+    filters: &power_filter
+    - or:
+      - throttle: 60s
+      - delta: 1.0
   battery_report_age:
     name: Battery Report Age
+    filters:
+    - or:
+      - throttle: 60s
+      - delta: 5.0
   battery_report_accepted:
     name: Battery Report Accepted
   owner_fault:
     name: Power Owner Fault
   power_status:
     name: Power Status
+    filters: *power_filter
   external_power_present:
     name: External Power Present
   wireless_voltage_present:
     name: Wireless Voltage Present
   charge_enable_logic:
     name: Charge Enable Logic
+  # What the charging logic sees and decides (hatch_plus_power.cpp, publish_charge_telemetry_). To watch the units for
+  # a few weeks before anything about the charging is changed: they only observe.
+  #   Charge State             0 idle, 1/5 starting (pad / cable), 2-4 on the pad, 6-8 on the cable; the higher of each
+  #                            group has more of the two charge-level lines on
+  #   Charge Temperature Index what is compared with 60 and 79; read on the base only: "unknown" on a cable or on battery
+  #   Power Source Flags       1 cable, 2 battery, 4 pad
+  #   Battery Comparator Step  0-20 (each 64 mV), 255 = not known; the Voltage Estimate is the average it leads to
+  #   Charge Control Register  the power chip's 0x7A: 0x10 and 0x08 are the charge levels (the original's logs call
+  #                            them "level 1" and "level 2"), 0x20 the lockout
+  #   Charger Reports Charging the charger chip's own status line; no level is raised while it is off, so a full
+  #                            battery sits at the base state (2 on the pad, 6 on the cable)
+  charge_state:
+    name: Charge State
+    filters: *power_filter
+  charge_temperature:
+    name: Charge Temperature Index
+    filters: *power_filter
+  power_source_flags:
+    name: Power Source Flags
+    filters: *power_filter
+  battery_comparator_index:
+    name: Battery Comparator Step
+    filters: *power_filter
+  battery_voltage:
+    name: Battery Voltage Estimate
+    filters: *power_filter
+  charge_register:
+    name: Charge Control Register
+    filters: *power_filter
+  charge_state_changes:
+    name: Charge State Changes
+    filters: *power_filter
+  battery_reports_rejected:
+    name: Battery Reports Rejected
+    filters: *power_filter
+  power_chip_resets:
+    name: Power Chip Resets
+    filters: *power_filter
+  charge_write_failures:
+    name: Charge Write Failures
+    filters: *power_filter
+  charge_thermal_latch:
+    name: Charge Held Back By Temperature
+  charger_charging:
+    name: Charger Reports Charging
+  # Which board this is (8.0.0, 8.0.1, 8.0.2), read once after each start the way the original reads it: the board's
+  # ID line on for a moment and a voltage read (components/hatch_plus_power/hardware_id.h). Only reported.
+  hardware_version:
+    name: Hardware Version
+  hardware_id_voltage:
+    name: Hardware ID Voltage
+  # Problems that used to leave no trace (components/hatch_plus_power/health.h). They only report.
+  #   Amplifier Problem       sound has been playing for 3 s and the amplifier's enable has not taken: the room is
+  #                           silent while Home Assistant shows "playing"
+  #   Charge Temperature Read Failures  failed reads of the base's temperature; the charge logic counts each as heat
+  #   Power Fault Causes      what set Power Owner Fault, in words ("none" otherwise)
+  #   Power Latch             the power chip's latch that keeps the unit running from its battery (status bit 0x3B7)
+  amplifier_problem:
+    id: amplifier_problem
+    name: Amplifier Problem
+  amplifier_enable_failures:
+    name: Amplifier Enable Failures
+    filters: *power_filter
+  charge_temperature_read_failures:
+    name: Charge Temperature Read Failures
+    filters: *power_filter
+  fault_causes:
+    name: Power Fault Causes
+  power_latch:
+    name: Power Latch
+  # Right before the unit switches itself off (power button on battery, or a critical battery): nothing is left open
+  # on the card. The original flushes its card at this point.
+  on_before_power_off:
+  - lambda: id(sd_cache_source).prepare_power_off();
 hatch_plus:
   id: hatch_controller
   light_id: night_light
   media_player_id: player
+  # The original turns everything off when the top has been held for one second.
+  hold_time: 1000ms
+  # The buttons as on the original firmware (docs/fork-changes.md, "The original's buttons"): taps on the top are
+  # counted, each shows its favourite's number at once and the favourite starts tap_start_delay after the last one;
+  # a volume or brightness button moves 1 % at the press and, held for 1.25 s, runs at 1 % every 40 ms (repeat_delay
+  # sets another wait); a sound fades out over 3 s and in over 2 s, times its volume; the night-light button covers
+  # the favourite's light instead of replacing it; the lock leaves the night-light button free.
+  stock_interaction: true
+  # 0ms starts a favourite at the tap itself (a second tap then goes on from there).
+  tap_start_delay: 500ms
+  # After a restart that was not a power cut (an update, a crash, the Restart button) the Hatch goes back to the
+  # light and the card sound that were on, as the original firmware does for a routine. This says what is playing.
+  resume_uri: !lambda 'return id(sd_cache_source).current_uri();'
+  resume_position: !lambda 'return id(sd_cache_source).position_ms();'
+  resume_seek: !lambda 'return id(sd_cache_source).seek(position);'
+  # The time by Home Assistant's clock, or the internet's: known seconds after a start, where the system clock waits
+  # for the internet time (a restart soon after another was otherwise told only to the minute).
+  # The clock the schedules run by (either time source sets the same clock), and the sensors the controller
+  # publishes when they change: the selected favourite, the routine's step, the snooze on offer, the snooze that is left, and its decisions
+  # about schedules.
+  time_id: ha_time
+  current_favorite_sensor_id: current_favorite_sensor
+  routine_step_sensor_id: routine_step_sensor
+  alarm_snooze_sensor_id: alarm_snooze_sensor
+  alarm_snoozed_sensor_id: alarm_snoozed_sensor
+  schedule_decision_sensor_id: schedule_decision
+  wall_clock: !lambda |-
+    if (!id(hatch_controller).clock_set()) return 0ULL;
+    auto t = id(ha_time).now();
+    if (!t.is_valid()) t = id(sntp_time).now();
+    return t.is_valid() ? static_cast<uint64_t>(t.timestamp) * 1000ULL : 0ULL;
   presets:
     stock_sound_id: stock_sound
     loop_switch_id: loop_sound
     clock_switch_id: show_clock
     clock_light_id: clock_light
+    clock_follow_switch_id: clock_follows_light
+    night_light_id: night_light_output
     text_id: display_text
     display_id: clock_display
   buttons:
@@ -625,16 +1556,23 @@ hatch_plus:
     tap: volume_up
   - name: volume_down
     tap: volume_down
-  # Move manage_preset to another button, or use none for API-only storage.
+  # hold: manage_preset on a button saves what is on as a favourite when the button is held 5 s, and deletes one
+  # when it is held 10 s. No button has it here: favourites are kept from Home Assistant, and the original has no
+  # such hold.
+  # The night-light button has a light of its own, as on the original (white unless set otherwise; see
+  # night_light_brightness and the night_light_capture action). On, it covers the light of whatever is playing and
+  # the brightness buttons set it; off, that light comes back, or everything goes off if nothing is playing.
   - name: night_light
-    tap: toggle_light
-    hold: manage_preset
+    tap: night_light
+    hold: none
   - name: brightness_up
     tap: brightness_up
   - name: brightness_down
     tap: brightness_down
+  # The original does nothing on a short press of the bottom button (held, it opens Bluetooth set-up, which this
+  # firmware has no use for). tap: previous steps back through the favourites with it.
   - name: bottom
-    tap: previous
+    tap: none
     hold: none
   on_button:
   - homeassistant.event:

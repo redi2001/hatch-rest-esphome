@@ -1,3 +1,4 @@
+#include "esphome/components/hatch_plus_power/health.h"
 #include <array>
 #include <cassert>
 #include <cstdint>
@@ -24,6 +25,7 @@ unsigned greenpak_address(unsigned n){return n;}
 struct Runtime;
 class HatchPlusPower {
 public:
+ uint32_t boot_rail_mv_=0;void capture_boot_snapshot_(){} // read-only diagnostic hooks, not under test here
  using Runtime=::Runtime;using Bus=::Bus;
  std::unique_ptr<Bus>bus_;std::unique_ptr<Runtime>runtime_;std::unique_ptr<GreenPakBootTransport<Bus,HatchPlusPower>>boot_;
  std::unique_ptr<LoadRegisterTransport<hatch_expander::HatchExpander>>loads_;
@@ -31,8 +33,10 @@ public:
  NativeOwner native_owner,*power_bus_=&native_owner;
  void *light_=this,*player_=this,*speaker_=this,*display_=this;
  std::vector<uint8_t>pwm_channels_{0,1,2,3};Adc adc_;LoadState load_;
- unsigned found_=2;bool owner_fault_=false,allow_nvm_programming_=false;bool allow_control_=true,init_failed_=false,failed=false;
+ unsigned found_=2;uint16_t fault_causes_=0; bool owner_fault_=false,allow_nvm_programming_=false;bool allow_control_=true,init_failed_=false,failed=false;
+ bool rest_board_=false; bool detect_rest_board_(){return false;}  // these tests are a Rest+: the board check is not part of them
  uint32_t led_second_tick_=0;uint32_t tick(){return 42;}void mark_failed(){failed=true;}void setup();
+ void read_hardware_id_(){hardware_id_reads++;} unsigned hardware_id_reads=0; // the board's version, read once at the end of a full setup; its own test is hardware_id_test.cpp
 };
 struct Runtime {
  bool available=true;void set_available(bool value){available=value;}
@@ -71,14 +75,14 @@ int main(){
   }
  }
 
- {config={};HatchPlusPower p;p.allow_control_=false;p.setup();assert(!p.failed&&p.bus_&&config.boot_calls==0&&config.reads==0);}
- {config={};HatchPlusPower p;p.light_=nullptr;p.setup();assert(p.failed&&p.bus_&&config.boot_calls==0);}
- {config={};config.adc_ready=false;HatchPlusPower p;p.setup();assert(p.owner_fault_&&!p.failed&&config.boot_calls==1&&p.runtime_&&config.events==std::vector<unsigned>({0x500}));}
- {config={};config.raw=-1;HatchPlusPower p;p.setup();assert(p.owner_fault_&&!p.failed&&config.boot_calls==1&&p.runtime_&&config.events==std::vector<unsigned>({0x500})&&config.calibration_input==0xffffffffU);}
- {config={};config.found=2;HatchPlusPower p;p.setup();assert(p.owner_fault_&&!p.failed&&config.boot_calls==1&&p.runtime_&&!p.runtime_->available&&config.events==std::vector<unsigned>({0x500}));}
- {config={};config.boot_error=-7;HatchPlusPower p;p.setup();assert(p.owner_fault_&&!p.failed&&config.boot_calls==1&&p.runtime_&&config.events==std::vector<unsigned>({0x500}));}
- {config={};config.post_ready=false;HatchPlusPower p;p.setup();assert(p.owner_fault_&&!p.failed&&config.runtime_calls==1&&config.events==std::vector<unsigned>({0x500})&&p.load_.amp_initialized);}
- {config={};config.init_failure=true;HatchPlusPower p;p.setup();assert(p.owner_fault_&&!p.failed&&config.runtime_calls==1&&config.events==std::vector<unsigned>({0x500})&&p.load_.amp_initialized);}
- for(int pin: {0,2}){config={};config.read_failure=pin;HatchPlusPower p;p.setup();assert(p.owner_fault_&&!p.failed&&p.load_.amp_initialized&&config.events==std::vector<unsigned>({0x500}));}
- {config={};HatchPlusPower p;p.setup();assert(!p.failed&&p.load_.amp_initialized&&p.load_.amp_enabled==0&&!p.load_.led_enabled&&p.led_second_tick_==42&&config.runtime_initial_tick==42&&config.events==std::vector<unsigned>({0x500}));}
+ {config={};HatchPlusPower p;p.allow_control_=false;p.setup();assert(!p.failed&&p.bus_&&config.boot_calls==0&&config.reads==0&&p.hardware_id_reads==0);}
+ {config={};HatchPlusPower p;p.light_=nullptr;p.setup();assert(p.failed&&p.bus_&&config.boot_calls==0&&p.hardware_id_reads==0);}
+ {config={};config.adc_ready=false;HatchPlusPower p;p.setup();assert((p.fault_causes_&FAULT_ADC_SETUP)&&p.owner_fault_&&!p.failed&&config.boot_calls==1&&p.runtime_&&config.events==std::vector<unsigned>({0x500}));}
+ {config={};config.raw=-1;HatchPlusPower p;p.setup();assert((p.fault_causes_&FAULT_SUPPLY_READ)&&p.owner_fault_&&!p.failed&&config.boot_calls==1&&p.runtime_&&config.events==std::vector<unsigned>({0x500})&&config.calibration_input==0xffffffffU);}
+ {config={};config.found=2;HatchPlusPower p;p.setup();assert((p.fault_causes_&FAULT_CHIP_MISSING)&&p.owner_fault_&&!p.failed&&config.boot_calls==1&&p.runtime_&&!p.runtime_->available&&config.events==std::vector<unsigned>({0x500}));}
+ {config={};config.boot_error=-7;HatchPlusPower p;p.setup();assert(p.fault_causes_==FAULT_CHIP_START&&p.owner_fault_&&!p.failed&&config.boot_calls==1&&p.runtime_&&config.events==std::vector<unsigned>({0x500}));}
+ {config={};config.post_ready=false;HatchPlusPower p;p.setup();assert(p.fault_causes_==FAULT_ADC_SETUP&&p.owner_fault_&&!p.failed&&config.runtime_calls==1&&config.events==std::vector<unsigned>({0x500})&&p.load_.amp_initialized);}
+ {config={};config.init_failure=true;HatchPlusPower p;p.setup();assert((p.fault_causes_&FAULT_CHIP_FIRST_WRITE)&&p.owner_fault_&&!p.failed&&config.runtime_calls==1&&config.events==std::vector<unsigned>({0x500})&&p.load_.amp_initialized);}
+ for(int pin: {0,2}){config={};config.read_failure=pin;HatchPlusPower p;p.setup();assert(p.fault_causes_==FAULT_OUTPUTS_SETUP&&p.owner_fault_&&!p.failed&&p.load_.amp_initialized&&config.events==std::vector<unsigned>({0x500}));}
+ {config={};HatchPlusPower p;p.setup();assert(p.fault_causes_==0&&!p.owner_fault_&&!p.failed&&p.load_.amp_initialized&&p.load_.amp_enabled==0&&!p.load_.led_enabled&&p.led_second_tick_==42&&config.runtime_initial_tick==42&&config.events==std::vector<unsigned>({0x500})&&p.hardware_id_reads==1);}
 }

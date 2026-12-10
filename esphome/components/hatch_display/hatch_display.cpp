@@ -15,6 +15,8 @@ static const uint8_t MISC_COLON = 0x01;
 static const uint8_t SEG_DP = 0x80;
 // Stock waits for TX done plus 10 ticks after every frame; 100 ms covers a 100 Hz tick.
 static const uint32_t FRAME_GAP_MS = 100;
+// How often what is shown is sent again unchanged (see last_brightness_ms_).
+static const uint32_t REFRESH_MS = 30000;
 static const uint32_t SCROLL_STEP_MS = 500;
 static const uint32_t SCROLL_START_PAUSE_MS = 2000;
 static const uint32_t SCROLL_END_PAUSE_MS = 2000;
@@ -31,6 +33,11 @@ static const uint8_t FONT[95] = {
 // Brightness bytes for level 0..15 (stock table at 0x3f432e0c). Level 0 is brightest, 15 is off.
 static const uint8_t BRIGHTNESS[16] = {0xfe, 0x7e, 0xbe, 0x3e, 0xde, 0x5e, 0x9e, 0x1e,
                                        0xee, 0x6e, 0xae, 0x2e, 0xce, 0x4e, 0x8e, 0x0e};
+
+// The 21 steps the stock firmware uses for its clock setting (index = setting x 21 / 65536; table at 0x3f41a9d7,
+// read out by the owner), dimmest first. The upper fifteen are the lit levels of the table above.
+static const uint8_t BRIGHTNESS_STEP[21] = {0x88, 0x84, 0x8c, 0x82, 0x8a, 0x86, 0x8e, 0x4e, 0xce, 0x2e, 0xae,
+                                            0x6e, 0xee, 0x1e, 0x9e, 0x5e, 0xde, 0x3e, 0xbe, 0x7e, 0xfe};
 
 static uint8_t encode(char c) { return (c >= 0x20 && c <= 0x7e) ? FONT[c - 0x20] : 0x00; }
 
@@ -57,17 +64,29 @@ void HatchDisplay::loop() {
     if (this->scroll_.frame_pending)
       this->send_digits_();
   }
+  // Not while a text scrolls or something is shown over the clock: those send frames of their own all the time.
+  if (this->brightness_sent_ && now - this->last_brightness_ms_ >= REFRESH_MS)
+    this->brightness_dirty_ = true;
+  if (this->digits_sent_ && !this->overlay_active_ && !this->scrolling_text_ && now - this->last_digits_ms_ >= REFRESH_MS)
+    this->digits_dirty_ = true;
   bool send_digits = this->overlay_active_ ? this->overlay_dirty_ : this->digits_dirty_;
   if (!send_digits && !this->brightness_dirty_)
     return;
   if (now - this->last_frame_ms_ < FRAME_GAP_MS)
     return;
-  // Digits first, so the display is blanked before its first brightness frame lights it at boot.
+  // Digits first, so the display is blanked before its first brightness frame lights it at boot. After that, when
+  // both wait, the kind that was not sent last goes: a readout that changes with every frame (a held button's
+  // number) would otherwise keep a new brightness waiting for as long as the button is held.
+  if (send_digits && this->brightness_dirty_ && this->last_was_digits_)
+    send_digits = false;
+  this->last_was_digits_ = send_digits;
   if (send_digits) {
     const uint8_t *segs = this->overlay_active_ ? this->overlay_segs_ : this->segs_;
     uint8_t f[6] = {FRAME_DIGITS, segs[0], segs[1], segs[2], segs[3],
                     uint8_t(this->overlay_active_ ? 0 : (this->misc_ & 0x07))};
     this->write_array(f, sizeof(f));
+    this->last_digits_ms_ = now;
+    this->digits_sent_ = true;
     if (this->overlay_active_)
       this->overlay_dirty_ = false;
     else
@@ -79,9 +98,13 @@ void HatchDisplay::loop() {
     }
   } else {
     this->brightness_dirty_ = false;
-    uint8_t f[2] = {FRAME_BRIGHTNESS, BRIGHTNESS[this->brightness_]};
+    this->last_brightness_ms_ = now;
+    this->brightness_sent_ = true;
+    uint8_t f[2] = {FRAME_BRIGHTNESS, this->use_step_ ? BRIGHTNESS_STEP[this->step_] : BRIGHTNESS[this->brightness_]};
     this->write_array(f, sizeof(f));
   }
+  // The wait for the bytes to leave (3.4 ms for the longer frame) is not for their order, which the UART keeps by
+  // itself: it is so that the pause is counted from the frame's end, as the original counts it.
   this->flush();
   this->last_frame_ms_ = millis();
 }
@@ -195,9 +218,9 @@ void HatchDisplay::encode_text_(const std::string &text, uint8_t *output) {
   memcpy(output, segs, sizeof(segs));
 }
 
-void HatchDisplay::show_time(int hour, int minute, bool colon) {
+void HatchDisplay::show_time(int hour, int minute, bool colon, bool pad_hour) {
   char buf[8];
-  snprintf(buf, sizeof(buf), "%2d%02d", hour % 100, minute % 100);
+  snprintf(buf, sizeof(buf), pad_hour ? "%02d%02d" : "%2d%02d", hour % 100, minute % 100);
   this->misc_ = colon ? (this->misc_ | MISC_COLON) : (this->misc_ & ~MISC_COLON);
   this->print(buf);
 }
@@ -207,8 +230,14 @@ void HatchDisplay::set_colon(bool on) {
   this->send_digits_();
 }
 
+void HatchDisplay::set_brightness_step(uint8_t step) {
+  this->step_ = step > 20 ? 20 : step;
+  this->use_step_ = true;
+  this->brightness_dirty_ = true;
+}
 void HatchDisplay::set_brightness(uint8_t level) {
   this->brightness_ = level > 15 ? 15 : level;
+  this->use_step_ = false;
   this->brightness_dirty_ = true;
 }
 

@@ -46,6 +46,20 @@ def test_optional_presets_require_all_entity_ids():
             CONFIG_SCHEMA(config(presets={key: value for key, value in block.items() if key != missing}))
 
 
+def test_the_night_light_is_named_for_its_effects():
+    block = {"stock_sound_id": "stock", "loop_switch_id": "loop_sound", "clock_switch_id": "show_clock",
+             "clock_light_id": "clock_light", "text_id": "display_text", "display_id": "display"}
+    result = CONFIG_SCHEMA(config(presets={**block, "night_light_id": "night_light_output"}))
+    # The id asked for is of the class the light platform declares for its output_id.
+    from esphome.components.hatch_night_light.light import HatchNightLight
+    assert str(result["presets"]["night_light_id"].type) == str(HatchNightLight)
+    # A light with the rainbow alone is still taken by its switch.
+    assert "rainbow_switch_id" in CONFIG_SCHEMA(config(presets={**block, "rainbow_switch_id": "rainbow"}))["presets"]
+    # The select is no longer how the controller reaches the effects: a config that still names it is told so.
+    with pytest.raises(cv.Invalid, match="replaced by night_light_id"):
+        CONFIG_SCHEMA(config(presets={**block, "light_effect_select_id": "light_effect"}))
+
+
 def test_scene_gesture_uses_existing_hold_mapping():
     block = {"stock_sound_id": "stock", "loop_switch_id": "loop_sound", "clock_switch_id": "show_clock",
              "clock_light_id": "clock_light", "text_id": "display_text", "display_id": "display"}
@@ -64,3 +78,18 @@ def test_scene_gesture_uses_existing_hold_mapping():
         CONFIG_SCHEMA(config(presets=block, buttons=[
             {"name": "one", "hold": "manage_preset"}, {"name": "two", "hold": "manage_preset"},
         ]))
+
+
+def test_the_clock_and_the_sensors_the_controller_publishes():
+    assert "time_id" not in CONFIG_SCHEMA(config())
+    names = {"time_id": "ha_time", "current_favorite_sensor_id": "current_favorite_sensor",
+             "routine_step_sensor_id": "routine_step_sensor", "alarm_snooze_sensor_id": "alarm_snooze_sensor", "alarm_snoozed_sensor_id": "alarm_snoozed_sensor",
+             "schedule_decision_sensor_id": "schedule_decision"}
+    result = CONFIG_SCHEMA(config(**names))
+    assert str(result["time_id"].type) == "time::RealTimeClock"
+    assert str(result["current_favorite_sensor_id"].type) == "sensor::Sensor"
+    assert str(result["schedule_decision_sensor_id"].type) == "text_sensor::TextSensor"
+    # The example configuration gives all six, by the ids its entities have.
+    text = (Path(__file__).resolve().parents[1] / "esphome/hatch-plus-example.yaml").read_text()
+    for key, value in names.items():
+        assert f"  {key}: {value}\n" in text

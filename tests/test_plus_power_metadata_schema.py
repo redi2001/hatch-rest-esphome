@@ -29,6 +29,12 @@ POWER_METADATA = {
     "external_power_present": ("mdi:power-plug", "power", None, None),
     "wireless_voltage_present": ("mdi:battery-charging-wireless", "power", None, None),
     "charge_enable_logic": ("mdi:toggle-switch-outline", None, None, None),
+    "charger_charging": ("mdi:battery-charging", "battery_charging", None, None),
+    "hardware_id_voltage": ("mdi:sine-wave", "voltage", "mV", "measurement"),
+    "amplifier_problem": ("mdi:volume-off", "problem", None, None),
+    "amplifier_enable_failures": ("mdi:counter", None, None, "total_increasing"),
+    "charge_temperature_read_failures": ("mdi:counter", None, None, "total_increasing"),
+    "power_latch": ("mdi:battery-lock", None, None, None),
 }
 
 

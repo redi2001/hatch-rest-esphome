@@ -30,6 +30,11 @@ class EspIdfAdc {
     return result;
   }
   int raw(unsigned channel) { return adc1_get_raw(static_cast<adc1_channel_t>(channel)); }
+  // A second ADC1 channel, for a reading outside the power task (the hardware ID line). Its attenuation must be the
+  // one already characterized, so that calibrate() holds for it too. The power task's readiness flags are left alone.
+  bool extra_channel(unsigned channel, unsigned attenuation) {
+    return adc1_config_channel_atten(static_cast<adc1_channel_t>(channel), static_cast<adc_atten_t>(attenuation)) == ESP_OK;
+  }
   uint32_t calibrate(uint32_t raw_value) const {
     AdcCalibration c{static_cast<uint32_t>(characteristics_.adc_num),
         static_cast<uint32_t>(characteristics_.atten),

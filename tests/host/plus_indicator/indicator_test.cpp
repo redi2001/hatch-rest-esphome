@@ -17,7 +17,7 @@ static void battery() {
   output.set_power(&owner);
   output.set_indicator(1);
   const std::pair<float, uint8_t> cases[] = {
-    {0, 2}, {24.99f, 2}, {25, 3}, {49.99f, 3}, {50, 1}, {100, 1},
+    {0, 2}, {10, 2}, {10.01f, 3}, {20, 3}, {20.01f, 1}, {50, 1}, {100, 1},   // as the original: red to 10 %, yellow to 20 %
     {-0.01f, 0}, {100.01f, 0}, {NAN, 0}, {INFINITY, 0}, {-INFINITY, 0},
   };
   for (const auto &[percent, expected] : cases) {
@@ -34,6 +34,28 @@ static void wifi_and_lock() {
   assert(output.automatic_color() == 2);
   network.connected = true;
   assert(output.automatic_color() == 1);
+  // With a "connected to Home Assistant" sensor: yellow while Wi-Fi is up and Home Assistant is not connected.
+  binary_sensor::BinarySensor home_assistant;
+  output.set_connected(&home_assistant);
+  assert(output.automatic_color() == 3);
+  home_assistant.state = true;
+  assert(output.automatic_color() == 1);
+  network.connected = false;
+  assert(output.automatic_color() == 2);
+  // Travel mode (the Wi-Fi is off on purpose): yellow, whatever the network says.
+  binary_sensor::BinarySensor away;
+  output.set_away(&away);
+  assert(output.automatic_color() == 2);
+  away.state = true;
+  assert(output.automatic_color() == 3);
+  network.connected = true;
+  home_assistant.state = true;
+  assert(output.automatic_color() == 3);
+  away.state = false;
+  assert(output.automatic_color() == 1);
+  output.set_away(nullptr);
+  network.connected = true;
+  output.set_connected(nullptr);
   wifi::global_wifi_component = nullptr;
   assert(output.automatic_color() == 2);
 
@@ -124,7 +146,7 @@ static void assert_logical(const light::LightState &state) {
 
 static void blinking() {
   HatchPlusPower owner;
-  owner.battery = 25;
+  owner.battery = 15;
   owner.charging = true;
   HatchPlusIndicator output;
   output.set_power(&owner);
@@ -317,6 +339,48 @@ static void boot() {
   }
 }
 
+// The original lights the indicators only while the Hatch is tipped (they are underneath it).
+static void upright() {
+  HatchPlusPower owner;
+  HatchPlusIndicator output;
+  output.set_power(&owner);
+  output.set_indicator(2);   // toddler lock: red while locked
+  hatch_plus::HatchPlus controller;
+  controller.locked = true;
+  output.set_hatch_plus(&controller);
+  binary_sensor::BinarySensor standing;
+  output.set_upright(&standing);
+  light::LightState state;
+  state.remote_values.state = true;
+  output.setup_state(&state);
+  output.set_automatic_active(true);
+  standing.state = false;                       // tipped: the status shows
+  tick(output, 0);
+  assert(owner.writes.back() == std::make_pair(uint8_t(2), uint8_t(2)));
+  standing.state = true;                        // stood up again: dark
+  tick(output, 600);
+  assert(owner.writes.back() == std::make_pair(uint8_t(2), uint8_t(0)));
+  standing.state = false;
+  tick(output, 1200);
+  assert(owner.writes.back() == std::make_pair(uint8_t(2), uint8_t(2)));
+  // A colour chosen by hand is not hidden.
+  output.set_automatic_active(false);
+  state.current_values.red = 1;
+  output.write_state(&state);
+  standing.state = true;
+  tick(output, 1800);
+  assert(owner.writes.back() == std::make_pair(uint8_t(2), uint8_t(2)));
+  // Without the sensor nothing changes.
+  HatchPlusIndicator plain;
+  plain.set_power(&owner);
+  plain.set_indicator(2);
+  plain.set_hatch_plus(&controller);
+  plain.setup_state(&state);
+  plain.set_automatic_active(true);
+  tick(plain, 2400);
+  assert(owner.writes.back() == std::make_pair(uint8_t(2), uint8_t(2)));
+}
+
 int main(int argc, char **argv) {
   assert(argc == 2);
   const std::string scenario = argv[1];
@@ -328,5 +392,6 @@ int main(int argc, char **argv) {
   else if (scenario == "local_status") local_status();
   else if (scenario == "retry") retry();
   else if (scenario == "boot") boot();
+  else if (scenario == "upright") upright();
   else assert(false);
 }

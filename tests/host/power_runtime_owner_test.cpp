@@ -1,4 +1,7 @@
 // The Python runner inserts actual owner method definitions at OWNER_METHODS.
+#include "esphome/components/hatch_plus_power/health.h"
+#include "esphome/components/hatch_plus_power/battery_display.h"
+#include "esphome/components/hatch_plus_power/battery_controller.h"
 #include <cassert>
 #include "esphome/components/hatch_display/hatch_display.h"
 namespace esphome { uint32_t test_now = 0; }
@@ -43,16 +46,20 @@ struct Expander {bool ok=true;unsigned reads=0;uint8_t address=0,values[3]{0x60,
   }
   return true;
  }};
-struct Controller {struct State {struct Shutdown{unsigned request=1;}shutdown;struct Battery{int reported=50;}battery;struct Status{int published=0;}status;struct Source{int external_charger=0;}source;}s;const State &task_state(){return s;}};
-struct Runtime {struct Result{bool report_accepted=true;}last;bool has_report(){return true;}uint32_t report_age_ms(){return 1234;}const Result &last_result(){return last;}Controller c;bool result=false;bool poll(){return result;}Controller &controller(){return c;}int read(uint16_t){return 0;}};
+struct Controller {struct State {struct Shutdown{unsigned request=1;}shutdown;struct Battery{int reported=50;uint32_t total=uint32_t(3740)<<6;esphome::hatch_plus_power::BatteryDecision decision{esphome::hatch_plus_power::BatteryDecision::ROUNDED,50};}battery;struct Status{int published=0;}status;struct Source{int external_charger=0;uint8_t flags=2;}source;}s;const State &task_state(){return s;}};
+struct Runtime {struct Result{bool report_accepted=true;struct Charge{int chip_status=0;}charge;}last;bool has_report(){return true;}uint32_t report_age_ms(){return 1234;}const Result &last_result(){return last;}Controller c;bool result=false;bool poll(){return result;}Controller &controller(){return c;}int read(uint16_t){return 0;}};
 class HatchPlusPower {
 public:
+ void log_diagnostics_(){} // read-only diagnostic hook, not under test here
+ void publish_charge_telemetry_(){} // reads the controller's state for Home Assistant, changes nothing; not under test here
  std::vector<uint8_t> pwm_channels_{0,1,2,3};
  bool desired_amp_=false,desired_led_=false,desired_initialized_=false,speaker_ready_=false;uint32_t speaker_ready_tick_=0;Speaker speaker_object;Speaker *speaker_=&speaker_object;
  LoadState load_;Light *light_;Player *player_;Display *display_;std::unique_ptr<Runtime>runtime_;
- bool indicator_blank_failed_=false;bool owner_fault_=false,power_off_failed_=false,power_off_committed_=false,wifi_disabled_for_power_off_=false;
+ bool indicator_blank_failed_=false;uint16_t fault_causes_=0; void amp_request_failed_(int){amp_failed_requests++;} unsigned amp_failed_requests=0; bool owner_fault_=false,power_off_failed_=false,power_off_committed_=false,wifi_disabled_for_power_off_=false;
  bool hardware_status_valid_=false,charging_enabled_with_power_=false;
- bool preparing_=false,allow_control_=true,stopped_=false,amp_timer_active_=false,failed=false;
+ bool preparing_=false,allow_control_=true,stopped_=false,amp_timer_active_=false,failed=false; uint32_t long_power_hold_at_{0}, power_hold_at_{0};
+ bool rest_board_=false; bool detect_rest_board_(){return false;}  // these tests are a Rest+: the board check is not part of them
+ esphome::hatch_plus_power::BatteryDisplay battery_display_; float shown_percent_=0; uint32_t millis(){return 0;}  // the shown level has its own test (battery_display_test.cpp)
  uint32_t now=0,amp_timer_tick_=0,led_second_tick_=0,quiet_ticks_=0,quiet_start_=0;unsigned shutdown_reason_=0;uint16_t outputs=0x500;bool fail_write=false;
  Sensor *battery_report_age_=nullptr,*battery_report_accepted_=nullptr,*owner_fault_sensor_=nullptr;
  Sensor *battery_percent_=nullptr,*power_status_=nullptr,*external_power_=nullptr,*charge_enable_=nullptr;
@@ -155,9 +162,12 @@ int main(){
  assert(owner.hardware_status_valid_&&owner.charging_enabled_with_power_);
  assert(r74.state==0x60&&r75.state==0x12&&r76.state==4&&owner.expander_->address==0x10);
  assert(accepted.state==1&&age.state==1.234f&&fault.state==0);
- // A failed reporting attempt invalidates percentage but retains the core value.
+ // A failed reporting attempt keeps the level that is shown (one missed report is not "unknown"), says so in its
+ // own sensor, and retains the core value.
+ // The shown level is the original's curve of the core's average (3,740 mV: 50 %).
+ {const float shown=battery.state;assert(shown==50.0f);
  owner.runtime_->last.report_accepted=false;owner.loop();
- assert(std::isnan(battery.state)&&accepted.state==0&&owner.runtime_->c.s.battery.reported==50);
+ assert(battery.state==shown&&accepted.state==0&&owner.runtime_->c.s.battery.reported==50);}
  owner.runtime_->last.report_accepted=true;
  // Owner faults survive successful status telemetry reads.
  owner.owner_fault_=true;owner.loop();assert(owner.warning&&fault.state==1);
@@ -180,4 +190,14 @@ int main(){
  owner.expander_->ok=false;owner.update();assert(!external.valid&&!wireless.valid&&!charge.valid);
  owner.allow_control_=true;
  owner.stopped_=true;owner.load_.amp_enabled=1;owner.amp_timer_active_=true;owner.amp_timer_tick_=0;owner.now+=10000;owner.loop();assert(owner.amplifier());
+ // A failed amplifier ON request is counted (it used to leave no trace) and is asked for again on the next pass.
+ owner.stopped_=false;owner.preparing_=false;owner.found_=0;owner.expander_->ok=true;owner.amp_timer_active_=false;owner.quiet_ticks_=0;
+ owner.load_.amp_enabled=0;owner.load_.amp_initialized=1;owner.speaker_ready_=false;owner.speaker_object.running=true;
+ player.state=media_player::MEDIA_PLAYER_STATE_PLAYING;
+ owner.loop();assert(!owner.amplifier());owner.now+=100; // the speaker has to have run for 30 ms first
+ owner.fail_write=true;owner.amp_failed_requests=0;owner.loop();assert(!owner.amplifier()&&owner.amp_failed_requests==1);
+ owner.now+=1;owner.loop();assert(!owner.amplifier()&&owner.amp_failed_requests==2);
+ owner.fail_write=false;owner.now+=1;owner.loop();assert(owner.amplifier()&&owner.amp_failed_requests==2);
+ // The cause of a fault is kept next to the flag.
+ owner.fault_causes_=0;owner.power_off_result(false);assert(owner.owner_fault_&&owner.fault_causes_==FAULT_POWER_OFF_WRITE);
 }

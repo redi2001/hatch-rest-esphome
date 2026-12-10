@@ -11,49 +11,36 @@ import re
 import secrets
 import socket
 import struct
+import sys
 import threading
 import time
-from urllib.parse import unquote, urlsplit
+from urllib.parse import parse_qs, unquote, urlsplit
 
-SERVICE = "02340000-5efd-47eb-9c1a-de53f7a2b232"
-WRITE = "02340003-5efd-47eb-9c1a-de53f7a2b232"
-NOTIFY = "02340004-5efd-47eb-9c1a-de53f7a2b232"
+import improv
 
-UART_WRITE = "02340001-5efd-47eb-9c1a-de53f7a2b232"
-UART_NOTIFY = "02340002-5efd-47eb-9c1a-de53f7a2b232"
+from stock_protocol import (JsonReplies, MAX_IMAGE_BYTES, NOTIFY, SERVICE, SLOT_BYTES, UART_NOTIFY, UART_WRITE,
+                            WRITE, json_packets, read_device_info, requested_firmware)
+
 ACK_TIMEOUT = 15
-WIFI_SCAN_TIMEOUT = 20
+WIFI_SCAN_TIMEOUT = 60  # a stock Rest (RIOT 7.1.345) takes ~25 s: 4-5 s scan, then ~130 x 16-byte notifications
 WIFI_STATUS_TIMEOUT = 10
-MAX_IMAGE_BYTES = 8 * 1024 * 1024
 
-
-def json_packets(command, mtu_size=23):
-    """Stock-compatible little-endian framing, bounded by negotiated ATT MTU."""
-    capacity = min(80, mtu_size - 3) - 4
-    if capacity < 1:
-        raise ValueError("BLE MTU is too small")
-    raw = json.dumps(command if isinstance(command, dict) else {"command": command},
-                     ensure_ascii=False, separators=(",", ":")).encode("utf-8")
-    return [struct.pack("<I", index | (0x80000000 if offset + capacity >= len(raw) else 0))
-            + raw[offset:offset + capacity]
-            for index, offset in enumerate(range(0, len(raw), capacity))]
-
-
-# Both routes verified by completed ESPHome installs; unknown revisions stay blocked.
 FLASH_OBSERVE_SECONDS = 180
-FIRMWARE_URL_SECONDS = 300
-UPDATE_PROTOCOLS = {"7.1.503": "state_rf", "7.1.645": "wsup"}
-
-
-async def read_device_info(client, address):
-    fields = {"model": "2a24", "firmware": "2a26", "hardware": "2a27"}
-    info = {"address": address}
-    for name, short in fields.items():
-        value = await client.read_gatt_char(f"0000{short}-0000-1000-8000-00805f9b34fb")
-        info[name] = bytes(value).rstrip(b"\0").decode("utf-8")
-    protocol = UPDATE_PROTOCOLS.get(info["firmware"]) if info["model"] == "RIOT Plus" else None
-    info.update(protocol=protocol or "unsupported", supported=protocol is not None)
-    return info
+# The firmware URL's life. It is one deadline, moved by what happens on it:
+FIRMWARE_URL_SECONDS = 300      # from the request to the unit until its first fetch
+FIRMWARE_IDLE_SECONDS = 60      # after the last byte moved, or after an interrupted fetch (time for a retry)
+FIRMWARE_DONE_SECONDS = 30      # after a complete download (a unit that fetches twice), then the URL is gone
+# After the last byte the Hatch checks the image and restarts, and leaves Bluetooth for good. The install counts as
+# done this long after the download ended; leaving Bluetooth is given at most BLE_LEAVE_SECONDS (on Windows,
+# disconnecting from a unit that has already gone can hang).
+INSTALL_SETTLE_SECONDS = 20
+BLE_LEAVE_SECONDS = 10
+# Step 6: looking for the Hatch on the home Wi-Fi once it is set up.
+FIND_INTERVAL_SECONDS = 3
+FIND_HTTP_TIMEOUT = 3
+SETUP_NAME = re.compile(r"hatch-[0-9a-f]{6}")
+IMAGE_SIZE_ERROR = (f"Image must be between 1 and {MAX_IMAGE_BYTES} bytes: a firmware slot on a Hatch holds "
+                    f"{SLOT_BYTES} bytes (3 MB) and 64 KB of it is kept free")
 
 
 def selected_protocol(info, body):
@@ -62,7 +49,7 @@ def selected_protocol(info, body):
         raise ValueError("Choose WSUP or legacy state.rF")
     protocol = override or info["protocol"]
     if protocol not in ("wsup", "state_rf"):
-        raise ValueError("Unknown firmware: explicitly choose an update protocol")
+        raise ValueError(info.get("reason") or "Unknown firmware: explicitly choose an update protocol")
     return protocol
 
 
@@ -74,48 +61,8 @@ def update_request(protocol, url, payload):
         if payload[32:36] != struct.pack("<I", 0xABCD5432):
             raise ValueError("Application descriptor missing")
         version = payload[48:80].split(b"\0", 1)[0].decode("ascii")
-        if not version or len(version.encode()) > 12 or len(url.encode()) > 256:
-            raise ValueError("Image version or URL exceeds stock state.rF limits")
-        return {"state": {"rF": {"v": version, "i": True, "u": url}}}
+        return requested_firmware(version, url)
     raise ValueError("Unsupported stock firmware; no update request sent")
-
-
-class JsonReplies:
-    """Reassemble stock little-endian JSON notifications; never retain raw replies."""
-    def __init__(self):
-        self.buffer = bytearray()
-        self.index = 0
-
-    def feed(self, data):
-        if len(data) <= 4:
-            raise ValueError("Invalid BLE JSON framing")
-        header = struct.unpack("<I", bytes(data[:4]))[0]
-        index, final = header & 0x7fffffff, bool(header & 0x80000000)
-        if index == 0:
-            self.buffer.clear()
-            self.index = 0
-        if index != self.index:
-            self.buffer.clear()
-            self.index = 0
-            raise ValueError("Out-of-order BLE JSON reply")
-        self.buffer.extend(data[4:])
-        self.index += 1
-        if len(self.buffer) > 65536:
-            self.buffer.clear()
-            self.index = 0
-            raise ValueError("BLE JSON reply too large")
-        if not final:
-            return None
-        raw = bytes(self.buffer).rstrip(b"\0")
-        self.buffer.clear()
-        self.index = 0
-        try:
-            reply = json.loads(raw.decode("utf-8"))
-        except (ValueError, UnicodeError):
-            raise ValueError("Invalid BLE JSON reply") from None
-        if not isinstance(reply, dict):
-            raise ValueError("Invalid BLE JSON reply")
-        return reply
 
 
 def validate_credentials(body):
@@ -228,8 +175,170 @@ def validate_application(payload):
     if end != len(payload):
         raise ValueError("Trailing flash data/signature: use an unsigned application-only OTA image")
 
+
+BLUETOOTH_CHECK_SECONDS = 2.5   # how long the Bluetooth check keeps a scanner running
+BLUETOOTH_CHECK_TIMEOUT = 10    # a check that has not finished by then reports a problem
+READING = "Reading its model and firmware"
+RESTART_HINT = ("Start the flasher again with your computer's address (Windows: flash-hatch.cmd <address>; "
+                "see the install guide).")
+
+
+def _bluetooth_settings():
+    if sys.platform.startswith("win"):
+        return "Windows Settings, Bluetooth"
+    if sys.platform == "darwin":
+        return "System Settings, Bluetooth"
+    return "the system's Bluetooth settings"
+
+
+def bluetooth_problem(exc):
+    """Plain words for why a Bluetooth scanner would not start."""
+    if isinstance(exc, ImportError):
+        return "Bluetooth support (bleak) is not installed: install flasher/requirements.txt."
+    if isinstance(exc, asyncio.TimeoutError):
+        return "Bluetooth did not answer: check it is on in " + _bluetooth_settings() + ", then check again."
+    reason = getattr(getattr(exc, "reason", None), "name", None)   # bleak 2: BleakBluetoothNotAvailableReason
+    text = str(exc).lower()
+    if reason in ("NO_BLUETOOTH", "NO_BLE_CENTRAL_ROLE") or (reason is None and "adapter" in text and (
+            "no " in text or "not found" in text or "not available" in text)):
+        return "No Bluetooth adapter found."
+    if reason == "POWERED_OFF" or (reason is None and ("powered off" in text or "turned off" in text or "is off" in text)):
+        return "Bluetooth is off: turn it on in " + _bluetooth_settings() + "."
+    if reason in ("DENIED_BY_USER", "DENIED_BY_SYSTEM"):
+        return "Bluetooth use is not allowed for this program: allow it in " + _bluetooth_settings() + "."
+    return "Bluetooth did not start: " + (str(exc) or exc.__class__.__name__)[:200]
+
+
+async def bluetooth_probe(seconds=None):
+    """Start and stop a scanner: proves an adapter is there and on. Contacts no device."""
+    from bleak import BleakScanner
+    scanner = BleakScanner()
+    await scanner.start()
+    try:
+        await asyncio.sleep(BLUETOOTH_CHECK_SECONDS if seconds is None else seconds)
+    finally:
+        await scanner.stop()
+
+
+def address_check(advertise, port, listening=False):
+    """Is the advertised address one of this computer's own, and can the firmware port be opened on it?"""
+    address = ipaddress.ip_address(advertise)
+    if address.is_loopback or address.is_link_local or address.is_unspecified:
+        return dict(state="problem", address=advertise,
+                    text=f"{advertise} cannot be reached by the Hatch. {RESTART_HINT}")
+    if listening:   # the firmware listener is open on it right now
+        return dict(state="ok", address=advertise, text="")
+    def can_bind(port_number):
+        try:
+            with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
+                if not sys.platform.startswith("win"):
+                    probe.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)   # as the listener does
+                probe.bind((advertise, port_number))
+            return True
+        except OSError:
+            return False
+    if not can_bind(0):
+        return dict(state="problem", address=advertise,
+                    text=f"{advertise} is not an address of this computer. {RESTART_HINT}")
+    if not can_bind(port):
+        return dict(state="problem", address=advertise,
+                    text=f"Port {port} on {advertise} is in use by another program: close it, "
+                         "or restart the flasher with another --port.")
+    return dict(state="ok", address=advertise, text="")
+
+
+class ble_session:
+    """`async with BleakClient(...)`, except that leaving never hangs: a Hatch that restarted on its new firmware is
+    gone from Bluetooth, and disconnecting from it can wait a long time (Windows). Leaving is best effort."""
+    def __init__(self, client):
+        self.client = client
+
+    async def __aenter__(self):
+        return await self.client.__aenter__()
+
+    async def __aexit__(self, *exc):
+        try:
+            await asyncio.wait_for(self.client.__aexit__(*exc), BLE_LEAVE_SECONDS)
+        except (Exception, asyncio.TimeoutError):   # timed out, or the unit had already gone
+            pass
+        return False
+
+
+def resolve_host(host):
+    """IPv4 addresses for a name, by the system's own resolver (which on Windows, macOS and most Linux systems also
+    answers .local names)."""
+    try:
+        found = socket.getaddrinfo(host, 80, socket.AF_INET, socket.SOCK_STREAM)
+    except (OSError, UnicodeError):
+        return []
+    return list(dict.fromkeys(entry[4][0] for entry in found))
+
+
+def fetch_state(address, host):
+    """The Hatch's /api/state, asked at `address` under the name `host` (the Hatch answers only to its own name or its
+    address). None when there is no JSON answer."""
+    import http.client
+    connection = http.client.HTTPConnection(address, 80, timeout=FIND_HTTP_TIMEOUT)
+    try:
+        connection.request("GET", "/api/state", headers={"Host": host, "Accept": "application/json"})
+        response = connection.getresponse()
+        if response.status != 200:
+            return None
+        data = json.loads(response.read(65536))
+        return data if isinstance(data, dict) else None
+    except (OSError, ValueError, http.client.HTTPException):
+        return None
+    finally:
+        connection.close()
+
+
+def home_address(text):
+    """An address a Hatch on a home network can have: private IPv4, not loopback, link-local or this computer's."""
+    try:
+        address = ipaddress.IPv4Address(text)
+    except (ValueError, TypeError):
+        return False
+    return address.is_private and not (address.is_loopback or address.is_link_local or address.is_unspecified)
+
+
+def hatch_on_wifi(name, state, address):
+    """What step 6 shows when `state` (the answer from `address`) is this Hatch, on the home Wi-Fi, running this
+    firmware; otherwise None. `name` is its set-up name, hatch-<last six digits of its Wi-Fi address>."""
+    if not isinstance(state, dict) or not isinstance(state.get("fw"), str) or not isinstance(state.get("name"), str):
+        return None
+    if state.get("setup") is True:      # answered over its own set-up Wi-Fi: not on the home network yet
+        return None
+    if not state["name"].lower().replace("-", " ").endswith(" " + name[len("hatch-"):]):
+        return None                     # another Hatch, or something else that answers at this name
+    wifi = state.get("wifi") if isinstance(state.get("wifi"), dict) else {}
+    ip = wifi.get("ip") if home_address(wifi.get("ip")) else address
+    label = state.get("label") if isinstance(state.get("label"), str) else ""
+    return dict(name=name, address=ip, fw=state["fw"][:40], label=label[:64],
+                url=f"http://{name}.local/", ip_url=f"http://{ip}/")
+
+
+def find_hatch(name):
+    """Look for a set-up Hatch on the home network by its name: name.local, then the name as the router knows it."""
+    for host in (name + ".local", name, name + ".lan"):
+        for address in resolve_host(host):
+            if not home_address(address):
+                continue
+            found = hatch_on_wifi(name, fetch_state(address, host), address)
+            if found:
+                return found
+    return None
+
+
 class Dashboard:
-    def __init__(self, images, advertise, port):
+    def __init__(self, images, advertise, port, wifi_credentials=None):
+        # (ssid, password) for the automatic post-install Wi-Fi step. Never put in status, events or errors.
+        self._wifi_credentials = wifi_credentials
+        self.download_ended = None
+        self.download_done_at = None   # time.monotonic() of the last complete download
+        self.downloads = 0      # firmware fetches in flight
+        self.lan = None         # LanListener, when the firmware is fetched from an address other than loopback
+        self.improv = dict(address=None, state=None, joined=False, urls=[])
+        self.lookup = dict(name=None, running=False, looks=0, ended=None, hatch=None)   # step 6 (find())
         self.payloads = {k: Path(v).read_bytes() for k,v in images.items()}
         self.images = {k: {"filename":str(images[k]), "bytes":len(v), "sha256":hashlib.sha256(v).hexdigest()} for k,v in self.payloads.items()}
         self.advertise, self.port = advertise, port
@@ -237,13 +346,20 @@ class Dashboard:
         self.busy = False
         self.devices = []
         self.events = []
-        self.operation = "Ready — scan to find the device"
+        self.operation = "Ready"
         self.error = None
         self.transfer = {"sent":0,"total":0}
         self.lease = None
         self.device_info = None
+        # The last install, for the page's progress: stage, the Hatch's answer, the time fetch, the outcome.
+        self.install = None
         self.wifi = dict(address=None, networks=[], status=None, reason=None, reasonCode=None,
                          credentials_accepted=False, connectivity_verified=False)
+        # What the flasher checks for itself on step 1: Bluetooth, and the address the Hatch fetches from.
+        self.checks = dict(running=False, bluetooth=dict(state="unchecked", text="", earlier=False),
+                           address=dict(state="unchecked", address=advertise, text=""))
+        self._bluetooth_idle = threading.Event()
+        self._bluetooth_idle.set()
     def event(self, message):
         with self.lock:
             self.events.append({"time":time.strftime("%H:%M:%S"),"message":message})
@@ -253,7 +369,78 @@ class Dashboard:
             return dict(firmware_image_safety=1, busy=self.busy,devices=list(self.devices),events=list(self.events),
                         operation=self.operation,error=self.error,transfer=dict(self.transfer),images=self.images,
                         advertise=self.advertise,port=self.port, device_info=self.device_info,
-                        wifi={**self.wifi, "networks":list(self.wifi["networks"])})
+                        install=dict(self.install) if self.install else None,
+                        auto_wifi=self._wifi_credentials is not None,
+                        improv={**self.improv, "urls":list(self.improv["urls"])},
+                        wifi={**self.wifi, "networks":list(self.wifi["networks"])},
+                        checks={"running": self.checks["running"], "bluetooth": dict(self.checks["bluetooth"]),
+                                "address": dict(self.checks["address"])})
+
+    def find(self, name):
+        """Step 6: is the Hatch called `name` on the home Wi-Fi yet? Answers at once with what is known, and starts
+        another look in the background when none runs and the last ended FIND_INTERVAL_SECONDS ago."""
+        if not isinstance(name, str) or not SETUP_NAME.fullmatch(name):
+            raise ValueError("Give the Hatch's name: hatch- and six hex digits")
+        with self.lock:
+            if self.lookup["name"] != name:
+                self.lookup = dict(name=name, running=False, looks=0, ended=None, hatch=None)
+            record = self.lookup
+            start = (record["hatch"] is None and not record["running"] and
+                     (record["ended"] is None or time.monotonic() - record["ended"] >= FIND_INTERVAL_SECONDS))
+            if start:
+                record["running"] = True
+            answer = dict(name=name, state="found" if record["hatch"] else "looking", looks=record["looks"],
+                          hatch=dict(record["hatch"]) if record["hatch"] else None)
+        if start:
+            self._start_lookup(record)
+        return answer
+
+    def _start_lookup(self, record):
+        threading.Thread(target=self._lookup, args=(record,), daemon=True).start()
+
+    def _lookup(self, record):
+        try:
+            found = find_hatch(record["name"])
+        except Exception:   # a resolver or socket surprise is one look that found nothing
+            found = None
+        with self.lock:
+            record.update(running=False, looks=record["looks"] + 1, ended=time.monotonic(),
+                          hatch=found or record["hatch"])
+        if found:
+            self.event(f"{found['name']} is on the home Wi-Fi at {found['address']} (firmware {found['fw']})")
+
+    def run_checks(self):
+        """Check Bluetooth and the advertised address, in the background. Not while a scan, install or check runs:
+        Bluetooth then keeps its earlier result."""
+        with self.lock:
+            if self.checks["running"]:
+                return
+            in_use = self.busy or self.lease_live()
+            listening = bool(self.lan and self.lan.server)
+            if in_use:
+                self.checks["bluetooth"] = {**self.checks["bluetooth"], "earlier": True}
+            else:
+                self.checks["running"] = True
+                self._bluetooth_idle.clear()
+        # While an install runs, the port is the flasher's own: only an open listener says anything then.
+        address = address_check(self.advertise, self.port, listening) if listening or not in_use else None
+        with self.lock:
+            if address:
+                self.checks["address"] = address
+        if in_use:
+            return
+
+        def worker():
+            try:
+                asyncio.run(asyncio.wait_for(bluetooth_probe(), BLUETOOTH_CHECK_TIMEOUT))
+                result = dict(state="ok", text="", earlier=False)
+            except (Exception, asyncio.CancelledError) as exc:
+                result = dict(state="problem", text=bluetooth_problem(exc), earlier=False)
+            with self.lock:
+                self.checks["bluetooth"] = result
+                self.checks["running"] = False
+                self._bluetooth_idle.set()
+        threading.Thread(target=worker, daemon=True).start()
     def load_esphome(self, payload, filename=None):
         with self.lock:
             if self.busy:
@@ -261,7 +448,7 @@ class Dashboard:
             if self.lease and time.monotonic() <= self.lease[2]:
                 raise ValueError("A firmware download URL is still active; wait for it to expire")
             if not 0 < len(payload) <= MAX_IMAGE_BYTES:
-                raise ValueError("Image must be between 1 byte and 8 MiB")
+                raise ValueError(IMAGE_SIZE_ERROR)
             if filename is not None:
                 filename = filename.replace("\\", "/").rsplit("/", 1)[-1]
                 if not filename or len(filename) > 255 or any(ord(c) < 32 for c in filename):
@@ -275,6 +462,52 @@ class Dashboard:
             self.lease = None
             return self.status()
 
+    def lease_live(self):
+        with self.lock:
+            return bool(self.lease) and time.monotonic() <= self.lease[2]
+
+    def _lease_deadline(self, token, seconds, extend_only=False):
+        with self.lock:
+            if self.lease and self.lease[0] == token:
+                deadline = time.monotonic() + seconds
+                self.lease = (token, self.lease[1], max(deadline, self.lease[2]) if extend_only else deadline)
+
+    def download_started(self):
+        """The (token, payload) to send for a live firmware URL; the caller owes one download_finished()."""
+        with self.lock:
+            if not self.lease_live():
+                return None
+            self.downloads += 1
+            self._install_update(stage="downloading")
+            return self.lease[0], self.payloads[self.lease[1]]
+
+    def download_progress(self, token, sent):
+        # Bytes moving keep the URL alive: a slow download must not lose it part-way.
+        with self.lock:
+            self.transfer["sent"] = sent
+            self._lease_deadline(token, FIRMWARE_IDLE_SECONDS, extend_only=True)
+
+    def download_finished(self, token, complete):
+        with self.lock:
+            self.downloads -= 1
+            if complete:
+                self.download_ended = "complete"
+                self.download_done_at = time.monotonic()
+                self._install_update(stage="downloaded")
+                self._lease_deadline(token, FIRMWARE_DONE_SECONDS)
+            elif self.download_ended != "complete":
+                self.download_ended = "interrupted"
+                if self.downloads == 0:
+                    # Not the end: the unit may fetch again. The URL stays for that long and no longer.
+                    self._lease_deadline(token, FIRMWARE_IDLE_SECONDS)
+        self.event("The Hatch downloaded the whole firmware" if complete else
+                   "The download broke off; waiting for the Hatch to fetch it again")
+
+    def _install_update(self, **fields):
+        with self.lock:
+            if self.install is not None:
+                self.install = {**self.install, **fields}
+
     def check_advertise_address(self):
         try:
             with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
@@ -282,7 +515,7 @@ class Dashboard:
         except OSError:
             raise ValueError(
                 "Cannot bind the advertised LAN address. Restart the flasher with "
-                "--advertise set to this Mac's current LAN IPv4 address. No WSUP sent."
+                "--advertise set to this computer's current LAN IPv4 address. No update request sent."
             ) from None
 
     def start(self, action, body):
@@ -302,12 +535,15 @@ class Dashboard:
             if action == "flash":
                 if not self.device_info or self.device_info["address"] != body.get("address"):
                     raise ValueError("Probe the selected device before flashing")
-                selected_protocol(self.device_info, body)
+                route = selected_protocol(self.device_info, body)
                 if body.get("image_sha256") != self.images[body["image"]]["sha256"]:
                     raise ValueError("Image changed or hash not confirmed; review the image and confirm again")
                 self.check_advertise_address()
             if action in ("scan", "probe"):
                 self.device_info = None
+            if action == "flash":
+                self.install = dict(address=body["address"], image=body["image"], route=route, stage="connecting",
+                                    answer=None, time=None, cloud=False, outcome=None, error=None)
             if action == "wifi_configure":
                 validate_credentials(body)
             if action.startswith("wifi_"):
@@ -317,15 +553,21 @@ class Dashboard:
             self.operation = "Scanning" if action == "scan" else "Connecting to selected device"
         def worker():
             try:
+                # A Bluetooth check started just before holds the adapter for a few seconds.
+                self._bluetooth_idle.wait(BLUETOOTH_CHECK_TIMEOUT + 2)
                 method = getattr(self, action)
                 asyncio.run(method() if action == "scan" else method(body))
-            except Exception as exc:
+            except (Exception, asyncio.CancelledError) as exc:
+                # A cancelled BLE connect raises CancelledError (BaseException); report it instead of a silent empty result.
                 # BLE/backend exception text can contain transmitted credentials.
                 message = (str(exc) if isinstance(exc, WifiError) else
-                           "Wi-Fi operation failed; no flash was started") if action.startswith("wifi_") else str(exc)
+                           "Wi-Fi operation failed; no flash was started") if action.startswith("wifi_") else (
+                           str(exc) or f"{action} failed: {exc.__class__.__name__}")
                 with self.lock:
                     self.error = message
-                    self.operation = "Operation failed"
+                    self.operation = "Failed"
+                    if action == "flash" and self.install and self.install["outcome"] is None:
+                        self.install = {**self.install, "outcome": "failed", "error": message}
                 self.event(message)
             finally:
                 body.pop("password", None)
@@ -385,17 +627,17 @@ class Dashboard:
                 await session.command("WSs" + body["password"])
                 with self.lock:
                     self.wifi["credentials_accepted"] = True
-                    self.operation = "Credentials accepted — observing Wi-Fi status; connectivity NOT verified"
+                    self.operation = "The Hatch took the Wi-Fi details; watching it join"
                 await asyncio.sleep(WIFI_STATUS_TIMEOUT)
-                message = "Credentials accepted — connectivity NOT verified; flash requires a separate action"
+                message = "The Hatch took the Wi-Fi details"
             else:
                 self.event("Requesting Wi-Fi networks from selected device")
                 await session.command("WGS", uart=True)
                 try:
                     await asyncio.wait_for(session.networks_received.wait(), WIFI_SCAN_TIMEOUT)
                 except asyncio.TimeoutError:
-                    raise WifiError("Wi-Fi network scan timed out") from None
-                message = "Wi-Fi scan finished — no credentials sent"
+                    raise WifiError("The Hatch sent no Wi-Fi list in time; move it closer and try again") from None
+                message = "Wi-Fi list received"
         with self.lock:
             self.operation = message
         self.event(message)
@@ -403,15 +645,17 @@ class Dashboard:
     async def probe(self, body):
         from bleak import BleakClient
         async with BleakClient(body["address"], timeout=20) as client:
+            with self.lock:
+                self.operation = READING   # connected: the page shows the second stage
             info = await read_device_info(client, body["address"])
         with self.lock:
             self.device_info = info
-            self.operation = "Device probe finished — no update request sent"
-        self.event(f"Stock firmware {info['firmware']}, hardware {info['hardware']}: {info['protocol']}")
+            self.operation = "Read the Hatch"
+        self.event(f"{info['model']}, stock firmware {info['firmware']}, hardware {info['hardware']}: {info['verdict']}")
 
     async def scan(self):
         from bleak import BleakScanner
-        self.event("Scanning for 15 seconds; no command is sent")
+        self.event("Scanning for 15 seconds")
         found = await BleakScanner.discover(timeout=15, return_adv=True)
         devices = [dict(address=d.address,name=ad.local_name or d.name or "Unnamed",rssi=ad.rssi,
                         wsup_service=SERVICE in [s.lower() for s in (ad.service_uuids or [])])
@@ -431,7 +675,7 @@ class Dashboard:
         with self.lock:
             self.devices = devices
             self.operation = "Scan finished"
-        self.event(f"Found {len(devices)} BLE devices")
+        self.event(f"Found {len(devices)} Bluetooth device(s)")
     def flash_reply(self, reply):
         """Display selected diagnostic fields only; never raw JSON or command echoes."""
         fields = {}
@@ -465,6 +709,16 @@ class Dashboard:
                 safe["reason"] = iot["reason"]
             if safe:
                 fields["iotStatus"] = safe
+        updates = {}
+        if "result" in fields:
+            updates["answer"] = fields["result"]
+        status = fields.get("iotStatus", {}).get("status")
+        if status in ("TIME_FETCH_PASS", "TIME_FETCH_FAIL"):
+            updates["time"] = status == "TIME_FETCH_PASS"
+        if status in ("SHADOW_CONNECT_PASS", "SHADOW_RECONNECTED"):
+            updates["cloud"] = True
+        if updates:
+            self._install_update(**updates)
         self.event("BLE diagnostic: " + json.dumps(fields, sort_keys=True) if fields else
                    "BLE JSON reply received; no recognized diagnostic fields")
 
@@ -473,14 +727,15 @@ class Dashboard:
         from bleak import BleakClient
         address, image = body["address"], body["image"]
         token = secrets.token_urlsafe(12)
-        async with BleakClient(address, timeout=20) as client:
+        async with ble_session(BleakClient(address, timeout=20)) as client:
             if client.services.get_service(SERVICE) is None:
                 raise ValueError("Selected device does not expose the stock BLE control service; nothing sent")
             info = await read_device_info(client, address)
             with self.lock:
                 previous = self.device_info
                 self.device_info = info
-            if info != previous:
+            identity = ("address", "model", "firmware", "hardware")
+            if previous is None or any(info[k] != previous.get(k) for k in identity):
                 raise ValueError("Device identity/version changed; review the probe and confirm again")
             protocol = selected_protocol(info, body)
             rejected = asyncio.Event()
@@ -499,41 +754,107 @@ class Dashboard:
                     if isinstance(result, str) and result != "OK":
                         nonlocal rejection
                         code = result if re.fullmatch(r"E[0-9]{2}|ERROR|FAIL", result) else "unrecognized result"
-                        rejection = f"{protocol} update request rejected: {code}. No automatic retry."
-                        if result == "E01":
-                            rejection += " E01 may mean unsupported command, denied access, or invalid parameters; it does not identify firmware."
+                        rejection = f"{protocol} update request rejected: {code}."
                         rejected.set()
             await client.start_notify(NOTIFY, notify)
             self.check_advertise_address()
             with self.lock:
                 self.lease = (token, image, time.monotonic()+FIRMWARE_URL_SECONDS)
                 self.transfer = {"sent":0,"total":len(payload)}
+                self.download_ended = None
+            if self.lan:
+                try:
+                    self.lan.open()
+                except ValueError:
+                    with self.lock:
+                        self.lease = None
+                    raise
             url = f"http://{self.advertise}:{self.port}/fw/{token}.bin"
             request = update_request(protocol, url, payload)
-            self.event(f"Sending {image} via {protocol} to selected device {address}")
+            self.event(f"Asking {address} to install the {image} image (route {protocol})")
             mtu = getattr(client, "mtu_size", 23)
             packets = json_packets(request, mtu)
-            self.event(f"BLE transport: MTU {mtu}, {len(packets)} update packet(s)")
+            self.event(f"Bluetooth: MTU {mtu}, {len(packets)} packet(s)")
             for packet in packets:
                 await client.write_gatt_char(WRITE, packet, response=True)
+            self._install_update(stage="sent")
             with self.lock:
-                self.operation = f"Update request sent — observing download/replies ({FLASH_OBSERVE_SECONDS} seconds)"
-            try:
-                await asyncio.wait_for(rejected.wait(), FLASH_OBSERVE_SECONDS)
-            except asyncio.TimeoutError:
-                pass
+                self.operation = "Install request sent; waiting for the Hatch"
+            # Listen for its answer until it refuses, has the whole firmware (it then restarts and leaves Bluetooth),
+            # the URL has lapsed, or FLASH_OBSERVE_SECONDS have passed.
+            for _ in range(FLASH_OBSERVE_SECONDS):
+                with self.lock:
+                    over = self.download_ended == "complete" or not self.lease_live()
+                if rejected.is_set() or over:
+                    break
+                await asyncio.sleep(1)
             if rejection:
                 with self.lock:
                     self.lease = None
+                self._install_update(outcome="refused", error=rejection)
                 raise ValueError(rejection)
+        # The device's HTTP download can outlast the BLE observation window. The URL's deadline decides: bytes
+        # moving push it out, an interrupted fetch leaves time for another, a complete one ends the wait.
+        while True:
+            with self.lock:
+                complete = self.download_ended == "complete"
+                live = self.lease_live()
+                if live and not complete:
+                    self.operation = ("The Hatch is downloading the firmware" if self.downloads else
+                                      "Waiting for the Hatch to fetch the firmware")
+            if complete or not live:
+                break
+            await asyncio.sleep(1)
+        if complete:
+            # The Hatch checks the image, then restarts into its new firmware. Give it that moment before saying so.
+            with self.lock:
+                self.operation = "Downloaded; the Hatch is restarting"
+                done_at = self.download_done_at if self.download_done_at is not None else time.monotonic()
+            remaining = INSTALL_SETTLE_SECONDS - (time.monotonic() - done_at)
+            if remaining > 0:
+                await asyncio.sleep(remaining)
         with self.lock:
-            complete = self.transfer["sent"] == self.transfer["total"]
-            self.operation = "HTTP payload sent — boot NOT verified" if complete else "Observation ended — download not completed"
+            if not complete:
+                self.lease = None
+            self.operation = "Installed; the Hatch is restarting" if complete else "Download not completed"
+            if self.install is not None:
+                self.install = {**self.install, "outcome": "installed" if complete else "not_fetched"}
         self.event(self.operation)
+        if complete and self._wifi_credentials is not None:
+            await self.auto_wifi(address)
+
+    async def auto_wifi(self, address):
+        """After an install, give the same unit (same Bluetooth address) Wi-Fi over Improv."""
+        ssid, password = self._wifi_credentials
+        with self.lock:
+            self.improv = dict(address=address, state=None, joined=False, urls=[])
+        def log(message):
+            with self.lock:
+                self.operation = message
+            self.event(message)
+        def on_state(state):
+            with self.lock:
+                self.improv["state"] = state
+        try:
+            urls = await improv.provision(address, ssid, password, log, on_state=on_state)
+        except improv.NotOffered as exc:
+            log(str(exc))
+            return
+        except improv.ImprovError as exc:
+            raise ValueError(f"Automatic Wi-Fi setup failed: {exc}") from None
+        except Exception as exc:
+            # Bluetooth stack text never carries the credentials, but keep it short.
+            raise ValueError(f"Automatic Wi-Fi setup failed: {exc.__class__.__name__}") from None
+        with self.lock:
+            self.improv.update(joined=True, urls=[u for u in urls if u.startswith(("http://", "https://"))][:4])
 
 class Handler(http.server.BaseHTTPRequestHandler):
+    """The dashboard and its API, for a browser on this computer; also the firmware URL."""
     def local(self):
         return ipaddress.ip_address(self.client_address[0]).is_loopback
+    def own_host(self):
+        # A page from elsewhere that points its own name at 127.0.0.1 arrives with that name as Host.
+        return self.headers.get("Host") == f"127.0.0.1:{self.server.server_port}"
     def reply(self, status, data, content_type="application/json"):
         raw = json.dumps(data).encode() if content_type == "application/json" else data
         self.send_response(status)
@@ -543,40 +864,65 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self.send_header("X-Content-Type-Options","nosniff")
         self.end_headers()
         self.wfile.write(raw)
-    def do_GET(self):
+    def send_firmware(self):
         app = self.server.app
-        if self.path.startswith("/fw/"):
-            with app.lock:
-                lease = app.lease
-                if not lease or time.monotonic() > lease[2] or not self.path.startswith(f"/fw/{lease[0]}.bin"):
-                    return self.reply(404,{"error":"No active firmware URL"})
-                payload = app.payloads[lease[1]]
+        with app.lock:
+            started = app.download_started() if app.lease and self.path.startswith(f"/fw/{app.lease[0]}.bin") else None
+        if not started:
+            return self.reply(404,{"error":"No active firmware URL"})
+        token, payload = started
+        complete = False
+        try:
+            # A fetch that stops taking bytes must end, or it would hold its thread for good.
+            self.connection.settimeout(FIRMWARE_IDLE_SECONDS)
             self.send_response(200)
             self.send_header("Content-Type","application/octet-stream")
             self.send_header("Content-Length",str(len(payload)))
             self.end_headers()
-            app.event("Device requested firmware; sending HTTP payload")
-            try:
-                for start in range(0,len(payload),16384):
-                    chunk = payload[start:start+16384]
-                    self.wfile.write(chunk)
-                    self.wfile.flush()
-                    with app.lock:
-                        app.transfer["sent"] = start+len(chunk)
-                app.event("Full HTTP payload sent; this does NOT verify flash or boot")
-            except (BrokenPipeError,ConnectionResetError):
-                app.event("Firmware HTTP connection interrupted")
-            return
+            app.event("The Hatch is fetching the firmware")
+            for start in range(0,len(payload),16384):
+                chunk = payload[start:start+16384]
+                self.wfile.write(chunk)
+                self.wfile.flush()
+                app.download_progress(token, start+len(chunk))
+            complete = True
+        except OSError:   # reset, closed or stalled connection
+            pass
+        finally:
+            app.download_finished(token, complete)
+    def do_GET(self):
+        app = self.server.app
+        if self.path.startswith("/fw/"):
+            return self.send_firmware()
         if not self.local():
             return self.reply(403,{"error":"Dashboard is localhost-only"})
+        if not self.own_host():
+            if self.path == "/" and self.headers.get("Host") == f"localhost:{self.server.server_port}":
+                self.send_response(307)
+                self.send_header("Location", f"http://127.0.0.1:{self.server.server_port}/")
+                self.send_header("Content-Length", "0")
+                return self.end_headers()
+            return self.reply(403,{"error":f"Open http://127.0.0.1:{self.server.server_port}/"})
+        path, _, query = self.path.partition("?")
         if self.path == "/api/status":
             return self.reply(200,app.status())
+        if path == "/api/find":
+            # It makes this computer look on the network: only for the page itself, never for another site's page
+            # that sends a request here blind.
+            origin = self.headers.get("Origin")
+            if (origin is not None and origin != f"http://{self.headers.get('Host')}") or \
+                    self.headers.get("Sec-Fetch-Site", "same-origin") not in ("same-origin", "none"):
+                return self.reply(403, {"error": "Use the local dashboard"})
+            try:
+                return self.reply(200, app.find(parse_qs(query).get("name", [""])[0]))
+            except ValueError as exc:
+                return self.reply(400, {"error": str(exc)})
         if self.path == "/":
             return self.reply(200,Path(__file__).with_name("dashboard.html").read_bytes(),"text/html; charset=utf-8")
         self.reply(404,{"error":"Not found"})
     def do_POST(self):
         origin = urlsplit(self.headers.get("Origin", ""))
-        if not self.local() or self.headers.get("Host") != f"127.0.0.1:{self.server.server_port}" or origin.netloc != self.headers.get("Host") or origin.scheme != "http":
+        if not self.local() or not self.own_host() or origin.netloc != self.headers.get("Host") or origin.scheme != "http":
             return self.reply(403,{"error":"Use the local dashboard"})
         try:
             length = int(self.headers.get("Content-Length",0))
@@ -584,7 +930,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 if self.headers.get_content_type() != "application/octet-stream" or self.headers.get("Transfer-Encoding"):
                     raise ValueError("Send a raw application/octet-stream image with Content-Length")
                 if not 0 < length <= MAX_IMAGE_BYTES:
-                    raise ValueError("Image must be between 1 byte and 8 MiB")
+                    raise ValueError(IMAGE_SIZE_ERROR)
                 payload = self.rfile.read(length)
                 if len(payload) != length:
                     raise ValueError("Truncated image upload")
@@ -594,6 +940,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
             if not 0 < length <= 4096:
                 raise ValueError("Invalid request size")
             body = json.loads(self.rfile.read(length))
+            if self.path == "/api/checks":
+                self.server.app.run_checks()
+                return self.reply(202,{"ok":True})
             action = {"/api/scan":"scan", "/api/flash":"flash",
                       "/api/probe":"probe", "/api/wifi_scan":"wifi_scan", "/api/wifi_configure":"wifi_configure"}.get(self.path)
             if not action or not isinstance(body,dict):
@@ -605,25 +954,96 @@ class Handler(http.server.BaseHTTPRequestHandler):
     def log_message(self,*args):
         pass
 
+class FirmwareHandler(Handler):
+    """The listener on the advertised address: the firmware URL and nothing else."""
+    def do_GET(self):
+        if self.path.startswith("/fw/"):
+            return self.send_firmware()
+        self.reply(403,{"error":"Dashboard is localhost-only"})
+    def do_POST(self):
+        self.reply(403,{"error":"Use the local dashboard"})
+
+
+class LanListener:
+    """Listens on the advertised address only while a firmware URL is live, then closes again."""
+    def __init__(self, app, address, port):
+        self.app, self.address, self.port = app, address, port
+        self.lock = threading.Lock()
+        self.server = None
+
+    def open(self):
+        with self.lock:
+            if self.server:
+                return
+            try:
+                server = http.server.ThreadingHTTPServer((self.address, self.port), FirmwareHandler)
+            except OSError:
+                raise ValueError(
+                    f"Cannot listen on {self.address}:{self.port}. Restart the flasher with --advertise set to "
+                    "this computer's current LAN IPv4 address. No update request sent.") from None
+            server.daemon_threads = True
+            server.app = self.app
+            self.server = server
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        threading.Thread(target=self._close_when_done, args=(server,), daemon=True).start()
+
+    def _close_when_done(self, server):
+        while True:
+            with self.lock:
+                if not self.app.lease_live():
+                    server.shutdown()
+                    server.server_close()
+                    self.server = None
+                    return
+            time.sleep(1)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--esphome",type=Path,help="Optional application image; omit for Wi-Fi provisioning only")
     parser.add_argument("--stock",type=Path,help="Optional archived stock application; not recovery from ESPHome")
-    parser.add_argument("--advertise",required=True,help="Mac LAN IPv4 reachable by Hatch")
+    parser.add_argument("--advertise",required=True,help="This computer's IPv4 address on the network the Hatch is on")
     parser.add_argument("--port",type=int,default=8000)
+    parser.add_argument("--wifi-secrets",type=Path,
+                        help="Local ESPHome secrets.yaml (wifi_ssid, wifi_password): after a completed install, "
+                             "give the same unit this Wi-Fi over Bluetooth. Only for an image with Improv "
+                             "(the original Rest firmware); the release image has its own set-up network.")
     args = parser.parse_args()
-    ipaddress.IPv4Address(args.advertise)
+    wifi_credentials = None
+    if args.wifi_secrets:
+        try:
+            wifi_credentials = improv.read_secrets(args.wifi_secrets)
+        except (OSError, improv.ImprovError) as exc:
+            parser.error(f"--wifi-secrets: {exc}")
+    try:
+        advertise = ipaddress.IPv4Address(args.advertise)
+    except ValueError:
+        parser.error(f"--advertise: {args.advertise!r} is not an IPv4 address (example: 192.168.1.20)")
+    if advertise.is_unspecified or advertise.is_multicast:
+        parser.error("--advertise: give this computer's own address on the network the Hatch is on")
     images = {"esphome":args.esphome} if args.esphome else {}
     if args.stock:
         images["stock"] = args.stock
     for path in images.values():
         try:
-            validate_application(path.read_bytes())
-        except ValueError as exc:
+            payload = path.read_bytes()
+            if not 0 < len(payload) <= MAX_IMAGE_BYTES:
+                raise ValueError(f"{len(payload)} bytes. {IMAGE_SIZE_ERROR}")
+            validate_application(payload)
+        except (OSError, ValueError) as exc:
             parser.error(f"{path.name}: {exc}")
-    server = http.server.ThreadingHTTPServer(("0.0.0.0",args.port),Handler)
-    server.app = Dashboard(images,args.advertise,args.port)
-    print(f"Dashboard http://127.0.0.1:{args.port}; only temporary firmware URLs are accessible over LAN",flush=True)
+    # The dashboard listens on loopback only. The advertised address is opened for the firmware URL alone, and
+    # only while an install is under way.
+    try:
+        server = http.server.ThreadingHTTPServer(("127.0.0.1",args.port),Handler)
+    except OSError as exc:
+        parser.error(f"cannot listen on 127.0.0.1:{args.port}: {exc.strerror or exc}")
+    server.app = Dashboard(images,str(advertise),args.port,wifi_credentials)
+    if not advertise.is_loopback:
+        server.app.lan = LanListener(server.app, str(advertise), args.port)
+    print(f"Dashboard http://127.0.0.1:{args.port}; the firmware is served at {advertise}:{args.port} only during an install",flush=True)
+    if wifi_credentials:
+        print(f"After a completed install, the unit will be given Wi-Fi network {wifi_credentials[0]!r} over Bluetooth",flush=True)
     server.serve_forever()
 
 if __name__ == "__main__":

@@ -1,0 +1,9 @@
+{
+ "ready": "This Hatch is ready to set up. On your phone, join the Wi-Fi called Hatch, and the set-up page will open.",
+ "saved": "Got it. Connecting to your Wi-Fi.",
+ "joined": "Connected. You're all set.",
+ "failed": "I couldn't join that Wi-Fi. Let's try again.",
+ "new": "Starting over.",
+ "travel_on": "Travel mode on.",
+ "travel_off": "Travel mode off."
+}
