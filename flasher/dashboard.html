@@ -3,212 +3,778 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="color-scheme" content="dark">
-<title>Hatch · Local Wi-Fi &amp; Firmware</title>
+<meta name="color-scheme" content="light dark">
+<title>Hatch installer</title>
 <style>
-:root{font-family:Inter,ui-sans-serif,system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color:#f3f3fa;background:#101e35;font-synthesis:none;--muted:#b2bfd2;--line:#354963;--accent:#d9cef5}
-*{box-sizing:border-box}body{margin:0}main{max-width:1060px;margin:auto;padding:44px 24px 32px}header{display:flex;align-items:flex-start;justify-content:space-between;gap:20px;margin-bottom:30px}.eyebrow{font-size:11px;letter-spacing:.17em;font-weight:700;text-transform:uppercase;color:var(--accent)}h1{font-size:36px;letter-spacing:-.045em;margin:8px 0 10px;font-weight:600}h2{font-size:18px;letter-spacing:-.02em;margin:0}p{line-height:1.6;margin:8px 0;color:var(--muted);font-size:14px}.badge{display:inline-flex;align-items:center;gap:8px;padding:8px 12px;border:1px solid var(--line);border-radius:99px;font-size:12px;white-space:nowrap}.dot{width:7px;height:7px;border-radius:50%;background:#8495ae}.badge[data-online="true"] .dot{background:var(--accent)}.notice{border:1px solid #536284;background:#22314e;padding:15px 18px;border-radius:12px;margin-bottom:22px;font-size:13px;line-height:1.65;color:#dedff1}.notice strong{color:#f4eeff}.grid{display:grid;grid-template-columns:1.1fr 1fr;gap:20px}.card{border:1px solid var(--line);border-radius:16px;padding:24px;background:#192b45}.card-head{display:flex;align-items:center;justify-content:space-between;gap:14px;margin-bottom:16px}.step{font:12px ui-monospace,monospace;color:var(--accent);margin-bottom:9px}.devices{display:flex;flex-direction:column;gap:10px;margin:18px 0}.device{display:flex;gap:12px;align-items:flex-start;border:1px solid var(--line);border-radius:10px;padding:14px;cursor:pointer}.device:has(input:checked){border-color:var(--accent);background:#2c3b5c}.device input{margin:4px 0 0;accent-color:var(--accent)}.device-body{min-width:0;flex:1}.device-name{display:block;font-weight:600;font-size:14px;overflow-wrap:anywhere}.device-meta{display:block;font:12px ui-monospace,monospace;color:var(--muted);margin-top:7px;overflow-wrap:anywhere}.service{display:block;font-size:12px;margin-top:8px;color:var(--muted)}.service.verified{color:var(--accent)}button{font:600 13px inherit;font-family:inherit;font-size:13px;cursor:pointer;border:1px solid var(--line);background:#293e5b;color:#f3f3fa;border-radius:9px;padding:11px 15px;transition:background .15s}button:hover:not(:disabled){background:#3a5070}button:focus-visible,input:focus-visible{outline:2px solid var(--accent);outline-offset:4px}button:disabled{opacity:.4;cursor:not-allowed}.primary{background:var(--accent);border-color:var(--accent);color:#192b45}.primary:hover:not(:disabled){background:#ebe2ff}.action{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:17px 0}.action+.action{border-top:1px solid var(--line)}.action strong{font-size:14px}.image-info{font:11px/1.6 ui-monospace,monospace;color:var(--muted);overflow-wrap:anywhere;margin-top:6px}.small{font-size:12px}.empty{padding:24px 14px;text-align:center;border:1px dashed var(--line);border-radius:10px;color:var(--muted);font-size:13px;line-height:1.6}.wide{margin-top:20px}.progress-header{display:flex;justify-content:space-between;align-items:center;gap:15px}.operation{font-size:14px;margin-top:13px;color:#e1e7f2;overflow-wrap:anywhere}progress{display:block;width:100%;height:9px;margin:16px 0 10px;border:0;border-radius:8px;overflow:hidden;background:#314562;accent-color:var(--accent)}progress::-webkit-progress-bar{background:#314562}progress::-webkit-progress-value{background:var(--accent)}progress::-moz-progress-bar{background:var(--accent)}.error{background:#392c40;color:#ffdae1;border:1px solid #805a73;padding:12px 15px;border-radius:10px;white-space:pre-wrap;font-size:13px;line-height:1.5;margin-top:18px}.events{list-style:none;margin:16px 0 0;padding:0;max-height:260px;overflow:auto}.events li{display:flex;gap:16px;padding:10px 0;border-top:1px solid var(--line);font-size:12px;line-height:1.6;white-space:pre-wrap;overflow-wrap:anywhere}.events time{color:var(--muted);font-family:ui-monospace,monospace;flex:0 0 100px}.events span{min-width:0}footer{font-size:11px;line-height:1.6;color:var(--muted);margin-top:22px}#selection{min-height:20px;overflow-wrap:anywhere}[hidden]{display:none!important}@media(max-width:760px){main{padding:28px 16px}.grid{grid-template-columns:1fr}h1{font-size:30px}.card{padding:20px}header{gap:10px}.badge{padding:7px 9px}.action{align-items:flex-start;flex-direction:column}.action button{width:100%}.events time{flex-basis:78px}}
-.field{display:block;margin:15px 0;font-size:13px}.field input,.field select{display:block;width:100%;margin-top:7px;padding:11px;border:1px solid var(--line);border-radius:8px;background:#101e35;color:#f3f3fa;font:inherit}.check{display:flex;gap:10px;align-items:flex-start;font-size:13px;line-height:1.6;margin:16px 0}.check input{margin-top:5px;accent-color:var(--accent)}.wifi-results{font-size:13px;line-height:1.7;overflow-wrap:anywhere}
+:root{--bg:#f6f5f2;--card:#fff;--text:#1d2330;--muted:#5d6676;--line:#dfdcd5;--soft:#f0eee9;--accent:#3d5bd9;--accent-text:#fff;--ok:#1f7a4d;--ok-bg:#e6f4ec;--warn:#8a5a00;--warn-bg:#fdf1d8;--bad:#a3263a;--bad-bg:#fbe7ea;--info:#2f4fa8;--info-bg:#e8edfb;--radius:14px;
+  font-family:ui-sans-serif,system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;font-size:16px;line-height:1.5;color:var(--text)}
+@media (prefers-color-scheme:dark){:root{--bg:#14171d;--card:#1c2028;--text:#eceef2;--muted:#9aa3b2;--line:#323846;--soft:#232833;--accent:#8ea4ff;--accent-text:#11152a;--ok:#7fd3a5;--ok-bg:#173326;--warn:#f0c46a;--warn-bg:#3a2e14;--bad:#ff9aa8;--bad-bg:#3d1a21;--info:#a9bbff;--info-bg:#1f2847}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg)}
+main{max-width:720px;margin:0 auto;padding:28px 16px 48px}
+header{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:20px}
+h1{font-size:22px;margin:0;font-weight:650;letter-spacing:-.01em}
+h2{font-size:20px;margin:0 0 6px;font-weight:650}
+h3{font-size:15px;margin:0 0 4px;font-weight:650}
+p{margin:8px 0}
+a{color:var(--accent)}
+code,.mono{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:.92em}
+.muted{color:var(--muted)}
+.small{font-size:14px}
+.badge{display:inline-flex;align-items:center;gap:7px;font-size:13px;color:var(--muted);white-space:nowrap}
+.badge::before{content:"";width:8px;height:8px;border-radius:50%;background:var(--bad)}
+.badge[data-online="true"]::before{background:var(--ok)}
+/* steps */
+.steps{list-style:none;display:flex;gap:4px;margin:0 0 16px;padding:0;counter-reset:s}
+.steps li{flex:1;min-width:0}
+.steps button{all:unset;box-sizing:border-box;display:flex;flex-direction:column;gap:6px;width:100%;cursor:default;font-size:12px;color:var(--muted)}
+.steps button::before{content:"";height:4px;border-radius:4px;background:var(--line)}
+.steps li.done button::before{background:var(--accent);opacity:.45}
+.steps li.done button{cursor:pointer}
+.steps li.current button::before{background:var(--accent)}
+.steps li.current button{color:var(--text);font-weight:600}
+.steps button:focus-visible{outline:2px solid var(--accent);outline-offset:3px;border-radius:4px}
+.step-count{display:none;font-size:13px;color:var(--muted);margin:-8px 0 12px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);padding:22px 24px}
+.nav{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-top:24px;flex-wrap:wrap}
+.nav .right{display:flex;gap:10px;margin-left:auto;align-items:center;flex-wrap:wrap}
+button,.button{font:inherit;font-size:15px;font-weight:600;cursor:pointer;border:1px solid var(--line);background:var(--soft);color:var(--text);border-radius:10px;padding:10px 16px;text-decoration:none;display:inline-block}
+button:hover:not(:disabled){border-color:var(--muted)}
+button:focus-visible,input:focus-visible,select:focus-visible,summary:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+button:disabled{opacity:.45;cursor:not-allowed}
+.primary{background:var(--accent);border-color:var(--accent);color:var(--accent-text)}
+.primary:hover:not(:disabled){border-color:var(--accent);filter:brightness(1.08)}
+.big{font-size:18px;padding:14px 28px;width:100%}
+.link{background:none;border:none;padding:4px 0;color:var(--accent);font-weight:500;text-decoration:underline}
+.checks{list-style:none;padding:0;margin:12px 0 14px}
+.checks li{display:grid;grid-template-columns:22px 1fr auto;gap:2px 12px;align-items:start;padding:10px 0;border-top:1px solid var(--line)}
+.checks li:first-child{border-top:none}
+.checks li::before{content:"";grid-row:1 / span 2;width:20px;height:20px;margin-top:2px;border-radius:50%;box-sizing:border-box;border:2px solid var(--muted);opacity:.7}
+.checks li.ok::before{opacity:1;border:none;background:var(--ok) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Cpath d='M5.5 10.5l3 3 6-7' fill='none' stroke='white' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center/20px no-repeat}
+.checks li.problem::before{opacity:1;border:none;background:var(--bad) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Cpath d='M6.5 6.5l7 7M13.5 6.5l-7 7' fill='none' stroke='white' stroke-width='2.4' stroke-linecap='round'/%3E%3C/svg%3E") center/20px no-repeat}
+.checks li.checking::before{opacity:1;border-color:var(--accent);border-top-color:transparent;animation:spin 1s linear infinite}
+.check-label{font-size:15px}
+.check-word{font-size:12px;font-weight:650;text-transform:uppercase;letter-spacing:.04em;padding:2px 8px;border-radius:20px;white-space:nowrap;color:var(--muted);background:var(--soft)}
+li.ok .check-word{color:var(--ok);background:var(--ok-bg)}
+li.problem .check-word{color:var(--bad);background:var(--bad-bg)}
+.check-text{grid-column:2 / span 2;font-size:14px;color:var(--muted)}
+li.problem .check-text{color:var(--bad)}
+.quiet{background:transparent;font-size:14px;padding:7px 12px}
+.stage{display:flex;gap:10px;align-items:center;margin:12px 0 0;font-size:15px}
+.stage.working::before{content:"";flex:0 0 16px;height:16px;border-radius:50%;border:2px solid var(--accent);border-top-color:transparent;animation:spin 1s linear infinite}
+.stage.bad{color:var(--bad)}
+.identity{display:flex;gap:18px;align-items:center}
+.picture{margin:0;flex:0 0 96px;display:flex;flex-direction:column;align-items:center;gap:4px;color:var(--text)}
+.picture img{height:100px;width:auto;max-width:96px;object-fit:contain;border-radius:10px;display:block}
+.picture figcaption{font-size:13px;font-weight:600;text-align:center;line-height:1.3}
+.identity-body{min-width:0;flex:1}
+.identity .facts{margin:0}
+.secondary{font-size:13px;color:var(--muted);margin:6px 0 0;overflow-wrap:anywhere}
+.secondary .link{font-size:13px;padding:0}
+.verdict{margin-top:14px;padding:12px 14px;border-radius:10px;background:var(--soft)}
+.verdict.ok{background:var(--ok-bg);color:var(--ok)}
+.verdict.warn{background:var(--warn-bg);color:var(--warn)}
+.verdict.bad{background:var(--bad-bg);color:var(--bad)}
+.verdict.info{background:var(--info-bg);color:var(--info)}
+.verdict strong{display:block;font-size:17px}
+.verdict p{margin:4px 0;font-size:15px}
+.verdict button{margin-top:8px}
+.facts{display:grid;grid-template-columns:auto 1fr;gap:4px 18px;margin:12px 0;font-size:15px}
+.facts dt{color:var(--muted)}
+.facts dd{margin:0;overflow-wrap:anywhere}
+.note{border-radius:10px;padding:12px 14px;margin:14px 0;background:var(--soft);font-size:15px}
+.note.ok{background:var(--ok-bg);color:var(--ok)}
+.note.warn{background:var(--warn-bg);color:var(--warn)}
+.note.bad{background:var(--bad-bg);color:var(--bad)}
+.note.info{background:var(--info-bg);color:var(--info)}
+.note p{margin:4px 0}
+.note strong{display:block;font-size:16px}
+.devices{display:flex;flex-direction:column;gap:6px;margin:12px 0}
+.device{display:flex;gap:10px;align-items:center;border:1px solid var(--line);border-radius:10px;padding:8px 12px;cursor:pointer}
+.device:has(input:checked){border-color:var(--accent);box-shadow:0 0 0 1px var(--accent)}
+.device.off{opacity:.6;cursor:default}
+.device input{accent-color:var(--accent);margin:0}
+.device-body{min-width:0;flex:1;display:flex;align-items:baseline;gap:10px;flex-wrap:wrap}
+.device-name{font-weight:600;overflow-wrap:anywhere}
+.device-meta{font-size:13px;color:var(--muted);overflow-wrap:anywhere}
+.empty{padding:20px 14px;text-align:center;border:1px dashed var(--line);border-radius:10px;color:var(--muted);font-size:15px}
+.result{border:1px solid var(--line);border-radius:12px;padding:16px;margin-top:12px}
+.result h3{font-size:18px}
+.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.choices{display:grid;gap:12px;margin:14px 0}
+.choice{border:1px solid var(--line);border-radius:12px;padding:14px 16px}
+.choice p{margin:4px 0;font-size:15px}
+.copy{display:inline-flex;align-items:center;gap:8px;flex-wrap:wrap}
+.copy code{font-size:16px;font-weight:600;padding:3px 8px;border-radius:6px;background:var(--soft)}
+.copy button{font-size:13px;padding:4px 10px}
+.copy-button{font-size:13px;font-weight:600;padding:4px 10px}
+code,.mono,.facts dd,.copy code{user-select:text;-webkit-user-select:text}
+ol.numbered{list-style:none;counter-reset:n;padding:0;margin:14px 0}
+ol.numbered li{counter-increment:n;display:flex;gap:12px;align-items:flex-start;margin:10px 0;font-size:16px}
+ol.numbered li::before{content:counter(n);flex:0 0 26px;height:26px;border-radius:50%;background:var(--soft);border:1px solid var(--line);display:flex;align-items:center;justify-content:center;font-size:14px;font-weight:650;color:var(--muted)}
+ol.numbered .copy{margin:0 2px}
+.finding{border-top:1px solid var(--line);margin-top:18px;padding-top:4px}
+.found{border-radius:12px;background:var(--ok-bg);padding:16px 18px;margin-top:14px}
+.found-title{display:flex;gap:10px;align-items:center;font-size:18px;font-weight:650;color:var(--ok);margin:0 0 4px}
+.found-title::before,.note.ok.done strong::before{content:"";flex:0 0 22px;width:22px;height:22px;border-radius:50%;background:var(--ok) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Cpath d='M5.5 10.5l3 3 6-7' fill='none' stroke='white' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center/22px no-repeat}
+.note.ok.done strong{display:flex;gap:10px;align-items:center}
+.found .facts{margin:10px 0 14px}
+.found .facts dd{color:var(--text)}
+.found .copy code{background:var(--card)}
+.found-alt{margin:10px 0 0;overflow-wrap:anywhere}
+a.button.big{text-align:center;box-sizing:border-box}
+.check{display:flex;gap:10px;align-items:flex-start;margin:16px 0;font-size:15px;cursor:pointer}
+.check input{margin-top:4px;accent-color:var(--accent);width:18px;height:18px}
+.field{display:block;margin:12px 0;font-size:14px;color:var(--muted)}
+.field input,.field select{display:block;width:100%;margin-top:6px;padding:11px 12px;border:1px solid var(--line);border-radius:9px;background:var(--card);color:var(--text);font:inherit;font-size:16px}
+.progress{list-style:none;padding:0;margin:18px 0}
+.progress li{display:flex;gap:12px;align-items:flex-start;padding:8px 0;color:var(--muted)}
+.progress li::before{content:"";flex:0 0 18px;height:18px;margin-top:3px;border-radius:50%;border:2px solid var(--line)}
+.progress li.done{color:var(--text)}
+.progress li.done::before{border-color:var(--ok);background:var(--ok)}
+.progress li.active{color:var(--text);font-weight:600}
+.progress li.active::before{border-color:var(--accent);border-top-color:transparent;animation:spin 1s linear infinite}
+.progress li.failed{color:var(--bad)}
+.progress li.elapsed{font-size:14px;padding-left:30px}
+.progress li.elapsed::before{display:none}
+.progress li.failed::before{border-color:var(--bad);background:var(--bad)}
+@keyframes spin{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion:reduce){.progress li.active::before,.checks li.checking::before,.stage.working::before{animation:none}}
+progress{display:block;width:100%;height:8px;margin:6px 0 2px;border:0;border-radius:8px;overflow:hidden;background:var(--line);accent-color:var(--accent)}
+progress::-webkit-progress-bar{background:var(--line)}
+progress::-webkit-progress-value{background:var(--accent)}
+progress::-moz-progress-bar{background:var(--accent)}
+.busy{font-size:14px;color:var(--muted);min-height:21px}
+.error{background:var(--bad-bg);color:var(--bad);border-radius:10px;padding:12px 14px;margin:0 0 16px;white-space:pre-wrap;font-size:15px}
+details.advanced{margin-top:24px;border:1px solid var(--line);border-radius:var(--radius);background:var(--card)}
+details.advanced summary{cursor:pointer;padding:16px 20px;font-weight:600}
+.adv-body{padding:0 20px 20px}
+.adv-body section{border-top:1px solid var(--line);padding:16px 0 4px}
+.mono-info{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:13px;color:var(--muted);overflow-wrap:anywhere}
+.events{list-style:none;margin:8px 0 0;padding:0;max-height:260px;overflow:auto;font-size:13px}
+.events li{display:flex;gap:12px;padding:5px 0;border-top:1px solid var(--line);overflow-wrap:anywhere}
+.events time{color:var(--muted);font-family:ui-monospace,monospace;flex:0 0 70px}
+ol.plain{padding-left:22px}
+ol.plain li{margin:6px 0}
+[hidden]{display:none!important}
+@media (max-width:560px){
+  main{padding:18px 16px 40px}
+  .card{padding:18px}
+  .steps button{font-size:0;gap:0}
+  .step-count{display:block}
+  .facts{grid-template-columns:1fr;gap:0}
+  .facts dd{margin-bottom:8px}
+  .identity .facts{grid-template-columns:auto 1fr;gap:2px 12px}
+  .identity .facts dd{margin-bottom:0}
+  .picture{flex-basis:80px}
+  .nav button{flex:1}
+  .nav .right{width:100%}
+  ol.numbered li{font-size:15px}
+}
 </style>
 </head>
 <body>
 <main>
-<header><div><div class="eyebrow">Hatch / local tools</div><h1>Wi-Fi setup &amp; firmware</h1><p>Select a device. Provision Wi-Fi or choose firmware. Nothing runs automatically.</p></div><div class="badge" id="connection"><span class="dot"></span><span id="connection-text">Connecting</span></div></header>
-<div class="notice"><strong>Before you begin</strong> · Hold the reset-arrows button for about 3 seconds until the screen says “on”, then scan. That display confirms BLE setup is ready. A stock BLE/control service match proves neither device identity nor WSUP command support. Physically identify the intended unit before selecting it.</div>
-<div class="grid">
-<section class="card" aria-labelledby="devices-title"><div class="step">01 / FIND YOUR DEVICE</div><div class="card-head"><h2 id="devices-title">Nearby devices</h2><button id="scan" disabled>Scan · 15 seconds</button></div><p>Select the exact device you want to change.</p><div id="devices" class="devices" role="radiogroup" aria-label="Target device"><div class="empty">Connect to the local server to load devices.</div></div><p class="small" id="selection">No device selected.</p></section>
-<section class="card" aria-labelledby="wifi-title"><div class="step">02 / PROVISION WI-FI · OPTIONAL</div><h2 id="wifi-title">Stock Wi-Fi setup</h2><p>Both actions use the selected BLE target. Wi-Fi scan never sends credentials. Credential setup never sends firmware.</p><button id="wifi-scan" disabled>Scan Wi-Fi networks</button><form id="wifi-form" autocomplete="off"><label class="field">Scanned network<select id="wifi-networks" disabled><option value="">Scan networks first, or enter an SSID below</option></select></label><label class="field">SSID<input id="wifi-ssid" type="text" autocomplete="off" autocapitalize="none" spellcheck="false" required></label><label class="field">Wi-Fi password<input id="wifi-password" type="password" autocomplete="off" autocapitalize="none" spellcheck="false" required></label><p class="small">Password is sent only to the local server for this request. It is not saved or logged and is cleared from this field after submission. Do not save it in your browser.</p><button id="wifi-configure" type="submit" disabled>Configure Wi-Fi…</button></form><div class="wifi-results" aria-live="polite"><p id="wifi-accepted">Credentials: not submitted for this target.</p><p id="wifi-status">Device Wi-Fi report: none.</p><p>Command acceptance is not proof of association, DHCP, or a reachable LAN. Verify the selected unit’s network connection independently.</p></div></section>
-</div>
-<section class="card wide" aria-labelledby="firmware-title"><div class="step">03 / OPTIONAL · CHOOSE FIRMWARE</div><h2 id="firmware-title">Send an image</h2><p>Provisioning-only mode needs no image. Firmware is never sent automatically after Wi-Fi setup.</p><div class="action"><div><strong>Device version &amp; protocol</strong><p class="small">Probe the selected target before flashing. Stock 503 uses legacy BLE state.rF (complete install verified on hardware 8.0.1); stock 645 supports WSUP. This read-only check does not write settings or firmware. Unknown firmware requires an explicit protocol choice. Manual selection also overrides a known device’s detected protocol.</p><p id="device-info" class="image-info" role="status">Select a device, then probe its version and protocol.</p></div><button id="probe" disabled>Probe device</button></div><label class="field">Update protocol<select id="update-protocol"><option value="auto">Auto (use probed protocol)</option><option value="wsup">WSUP</option><option value="state_rf">Legacy BLE state.rF</option></select></label><div class="notice"><strong>Firmware download host: <span id="download-host">Waiting for server address…</span></strong><p>The selected Hatch must reach this exact LAN host and port. After this Mac changes networks or IP address, stop and restart the server with its current LAN IPv4 address. Different subnets need routing and firewall access; being on the same Wi-Fi is not proof of reachability.</p></div><label class="field">Target IPv4 (operator supplied; optional)<input id="target-ip" type="text" inputmode="decimal" placeholder="Unknown until checked in the router" autocomplete="off" spellcheck="false"></label><label class="field">Comparison prefix length (configurable assumption, not a discovered netmask)<input id="target-prefix" type="number" min="0" max="32" step="1" value="24"></label><p id="subnet-status" role="status">Target subnet: unknown.</p><label class="check" id="subnet-ack-label" hidden><input id="subnet-ack" type="checkbox"><span>I acknowledge the different-subnet warning and independently checked routing/firewall access. Proceed anyway.</span></label><p class="small">This comparison is advisory, not a connectivity test. Update these fields live without restarting the server. Changing the server’s advertised address still requires a server restart.</p><label class="check"><input id="network-verified" type="checkbox"><span>I independently verified that the selected unit is on Wi-Fi and can reach this computer’s LAN HTTP address. This is my confirmation, not a server measurement.</span></label><div class="action"><div><strong>Install ESPHome</strong><div class="image-info" id="esphome-info">Checking image…</div><label class="field">ESPHome app binary<input id="esphome-file" type="file" accept=".bin,application/octet-stream" disabled></label><button id="load-esphome" type="button" disabled>Load ESPHome image</button><p id="image-selection" role="status">No pending file selection.</p><p id="image-server-warning" class="error" hidden>Firmware actions blocked: this running server lacks the current image upload/hash safeguards. Stop and restart the updated server, then reload this page.</p><p class="small">Load an app binary (not a merged/factory image), up to 8 MiB, into the local server without restarting it. Loading does not install firmware or provision Wi-Fi. Review the new hash, then use Install ESPHome separately.</p></div><button class="primary" id="flash" disabled>Install ESPHome</button></div><div class="action"><div><strong>Restore stock</strong><div class="image-info" id="stock-info">Checking image…</div></div><button id="restore" disabled>Restore stock</button></div><p class="small">Stock restore here works only while the device is running supported stock firmware, using the chosen protocol: legacy BLE state.rF or WSUP. After installing ESPHome, use ESPHome OTA—not this restore action.</p></section>
+<header><h1>Hatch installer</h1><span class="badge" id="connection">Connecting</span></header>
+<ol class="steps" id="steps" aria-label="Steps"></ol>
+<p class="step-count" id="step-count"></p>
 <div id="error" class="error" role="alert" hidden></div>
-<section class="card wide" aria-labelledby="transfer-title"><div class="progress-header"><h2 id="transfer-title">Transfer activity</h2><span class="badge" id="activity">Idle</span></div><div class="operation" id="operation" role="status">No operation running.</div><progress id="progress" value="0" max="1" aria-label="HTTP server bytes offered"></progress><p class="small" id="bytes">0 bytes offered by the HTTP server</p><p class="small">This measures HTTP server bytes offered—not flash percentage. A completed transfer does not prove a successful flash or boot.</p></section>
-<section class="card wide" aria-labelledby="events-title"><h2 id="events-title">Event log</h2><ul id="events" class="events"><li>No events yet.</li></ul></section>
-<footer>Local utility · Use http://127.0.0.1:8000 on this computer. Each scan, credential change, and firmware transfer needs an explicit action.</footer>
+<div class="card">
+
+<section id="step-1" aria-labelledby="h-1">
+  <h2 id="h-1">Before you start</h2>
+  <ul class="checks" id="checks" aria-label="Checks"></ul>
+  <button id="check-again" type="button" class="quiet">Check again</button>
+</section>
+
+<section id="step-2" aria-labelledby="h-2" hidden>
+  <h2 id="h-2">Find your Hatch</h2>
+  <p>Hold the two-arrows button underneath the Hatch for about 3 seconds, until the clock shows <code>on</code>. Then scan.</p>
+  <div class="row"><button id="scan" class="primary">Scan</button></div>
+  <p id="find-status" class="stage" role="status" hidden></p>
+  <div id="devices" class="devices" role="radiogroup" aria-label="Hatches found"></div>
+  <div id="reading" class="result" hidden>
+    <div class="identity">
+      <figure class="picture"><img id="r-picture" alt=""><figcaption id="r-model"></figcaption></figure>
+      <div class="identity-body">
+        <dl class="facts">
+          <dt>Stock firmware</dt><dd id="r-firmware"></dd>
+          <dt>Hardware</dt><dd id="r-hardware"></dd>
+        </dl>
+        <p class="secondary">Bluetooth <span id="r-address" class="mono"></span> · <button id="probe" type="button" class="link">Read again</button></p>
+      </div>
+    </div>
+    <div id="verdict" class="verdict" role="status"></div>
+  </div>
+</section>
+
+<section id="step-3" aria-labelledby="h-3" hidden>
+  <h2 id="h-3">Wi-Fi</h2>
+  <p>A Hatch that has never been set up in Hatch's app has no Wi-Fi. Give it the network this computer is on. Already on Wi-Fi: go on.</p>
+  <div class="row"><button id="wifi-scan">Find networks</button><span class="busy" id="wifi-busy"></span></div>
+  <form id="wifi-form" autocomplete="off">
+    <label class="field">Network<select id="wifi-networks"><option value="">Find networks first, or type the name below</option></select></label>
+    <label class="field">Network name<input id="wifi-ssid" type="text" autocomplete="off" autocapitalize="none" spellcheck="false" required></label>
+    <label class="field">Password<input id="wifi-password" type="password" autocomplete="off" autocapitalize="none" spellcheck="false" required></label>
+    <button id="wifi-configure" type="submit" class="primary">Send to the Hatch</button>
+  </form>
+  <div id="wifi-result" class="note" role="status" hidden></div>
+</section>
+
+<section id="step-4" aria-labelledby="h-4" hidden>
+  <h2 id="h-4">Install</h2>
+  <dl class="facts">
+    <dt>Hatch</dt><dd id="i-hatch"></dd>
+    <dt>Route</dt><dd id="i-route"></dd>
+    <dt>Firmware</dt><dd id="i-image"></dd>
+  </dl>
+  <button id="flash" class="primary big">Install</button>
+  <p class="muted small" id="install-hint">Takes about two minutes. Keep this page open.</p>
+  <ul class="progress" id="install-progress" hidden></ul>
+  <div id="install-outcome" class="note" role="status" hidden></div>
+</section>
+
+<section id="step-5" aria-labelledby="h-5" hidden>
+  <h2 id="h-5">Set it up</h2>
+  <ol class="numbered">
+    <li><span>In about a minute, join the Wi-Fi <span class="copy"><code id="ap-name">hatch-xxxxxx</code><button type="button" class="copy-button" data-copy="ap-name">Copy</button></span> from a phone or this computer. No password.</span></li>
+    <li><span>The set-up page opens. If not, go to <a href="http://192.168.4.1/" target="_blank" rel="noopener">192.168.4.1</a>.</span></li>
+    <li><span>Pick your Wi-Fi, enter its password, save.</span></li>
+  </ol>
+  <div id="finding" class="finding" role="status">
+    <p class="stage working" id="finding-wait">Waiting for the Hatch to join your Wi-Fi…</p>
+    <div id="found" class="found" hidden>
+      <p class="found-title">Your Hatch is on your Wi-Fi</p>
+      <dl class="facts">
+        <dt>Name</dt><dd><span class="copy"><code id="found-name"></code><button type="button" class="copy-button" data-copy="found-name">Copy</button></span></dd>
+        <dt>Address</dt><dd><span class="copy"><code id="found-address"></code><button type="button" class="copy-button" data-copy="found-address">Copy</button></span></dd>
+        <dt>Firmware</dt><dd id="found-fw"></dd>
+      </dl>
+      <a id="found-open" class="button primary big" href="#" target="_blank" rel="noopener">Open its page</a>
+      <p class="small muted found-alt">Does not open? <a id="found-ip" href="#" target="_blank" rel="noopener"></a></p>
+    </div>
+  </div>
+  <p id="unblock-note" class="note warn" hidden>Take the block rule out again.</p>
+  <div id="improv-note" class="note" hidden></div>
+  <p class="small"><a href="https://github.com/redi2001/hatch-rest-esphome/blob/home/docs/your-hatch.md#set-up" target="_blank" rel="noopener">Your Hatch: set-up and use</a></p>
+</section>
+
+<div class="nav">
+  <button id="back" type="button">Back</button>
+  <div class="right"><button id="again" type="button" hidden>Install another Hatch</button><button id="next" type="button" class="primary">Next</button></div>
+</div>
+</div>
+
+<details class="advanced" id="advanced">
+  <summary>Advanced</summary>
+  <div class="adv-body">
+    <section>
+      <h3>Route</h3>
+      <label class="field">Install route<select id="update-protocol"><option value="auto">Automatic</option><option value="wsup">WSUP (7.1.645 and newer)</option><option value="state_rf">state.rF (7.1.503)</option></select></label>
+      <p class="small muted">Try the other one when the Hatch answers <code>E01</code>.</p>
+    </section>
+    <section>
+      <h3>If the Hatch ignores the install</h3>
+      <p class="small">A Hatch that reaches Hatch's cloud can ignore the request. For the install, block it from the internet except <code>time.hatchbaby.com</code> (TCP 80). Its Wi-Fi address:</p>
+      <p class="copy"><code id="wifi-mac"></code><button id="copy-mac" type="button" class="copy-button" data-copy="wifi-mac">Copy</button></p>
+      <p class="muted small" id="wifi-mac-note"></p>
+      <p class="small">Or, on Windows, make the PC the Hatch's network: <a href="https://github.com/redi2001/hatch-rest-esphome/blob/home/flasher/windows/README.md" target="_blank" rel="noopener">Mobile Hotspot route</a>, started with <code>flash-hatch.cmd 192.168.137.1</code>.</p>
+      <label class="check small"><input type="checkbox" id="block-done"><span>I blocked it for this install</span></label>
+    </section>
+    <section>
+      <h3>Firmware file</h3>
+      <p class="mono-info" id="esphome-info"></p>
+      <label class="field">Load another (an <code>.ota.bin</code> app image under 3 MB, never a factory image)<input id="esphome-file" type="file" accept=".bin,application/octet-stream"></label>
+      <button id="load-esphome" type="button">Load</button>
+      <p class="small" id="image-selection"></p>
+      <p id="image-server-warning" class="error" hidden>This flasher is older than its page: stop it, start it again and reload the page.</p>
+    </section>
+    <section>
+      <h3>Restore stock</h3>
+      <p class="mono-info" id="stock-info"></p>
+      <p class="small muted">Only while the Hatch still runs Hatch's firmware. Start the flasher with <code>--stock &lt;file&gt;</code> to enable it.</p>
+      <button id="restore" type="button">Restore stock</button>
+    </section>
+    <section>
+      <h3>Subnet check</h3>
+      <label class="field">The Hatch's address (from your router)<input id="target-ip" type="text" inputmode="decimal" placeholder="192.168.1.23" autocomplete="off" spellcheck="false"></label>
+      <label class="field">Prefix length<input id="target-prefix" type="number" min="0" max="32" step="1" value="24"></label>
+      <p class="small" id="subnet-status" role="status"></p>
+    </section>
+    <section>
+      <h3>Log</h3>
+      <p class="small" id="operation"></p>
+      <ul id="events" class="events"></ul>
+    </section>
+  </div>
+</details>
 </main>
 <script>
 'use strict';
 const byId = id => document.getElementById(id);
+const REPO = 'https://github.com/redi2001/hatch-rest-esphome';
+const ISSUES = REPO + '/issues/new/choose';
+const STEPS = ['Before you start', 'Find your Hatch', 'Wi-Fi', 'Install', 'Set it up'];
+const SHORT = ['Start', 'Find', 'Wi-Fi', 'Install', 'Set up'];
+const START = 1, FIND = 2, WIFI = 3, INSTALL = 4, SETUP = 5;   // step numbers
+const HOTSPOT = REPO + '/blob/home/flasher/windows/README.md';
+const MAX_IMAGE_BYTES = 0x300000 - 0x10000;   // the server's limit: a firmware slot, less 64 KB
 let status = null;
-let selected = '';
-let pending = false;
 let online = false;
+let pending = false;
 let requestError = '';
-let subnetContext = '';
-let differentSubnet = false;
+let step = 1;
+let selected = '';
+let blockChoice = '';        // 'done' when a block rule was set for this install (Advanced)
+let installStarted = 0;      // Date.now() when this page asked for the install
 let imageLoadUnconfirmed = false;
-const numberFormat = new Intl.NumberFormat();
-const bytesText = n => numberFormat.format(n) + ' bytes';
-function safeCount(value) { return Number.isFinite(value) && value >= 0 ? value : 0; }
-function selectedDeviceInfo() {
-  return selected && status?.device_info?.address === selected ? status.device_info : null;
+let differentSubnet = false;
+let listKey = '';
+let found = null;            // step 5: the server's answer from /api/find
+let findAsked = 0;           // Date.now() of the last /api/find request
+let lastAction = '';         // the last request this page sent, for "Scanning…" and the like
+
+// ---------- pure helpers (tested in test_dashboard.cjs) ----------
+const ROUTE_LABEL = {wsup: 'WSUP', state_rf: 'state.rF'};
+function routeLabel(route) { return ROUTE_LABEL[route] || 'none'; }
+function modelName(model) {
+  return {'RIOT Plus': 'Rest+ (2nd gen)', 'RIOT': 'Rest (2nd gen)'}[model] || (model ? model : 'unknown');
 }
-function chosenProtocol() {
-  const override = byId('update-protocol').value;
-  if (['wsup', 'state_rf'].includes(override)) return override;
-  const info = selectedDeviceInfo();
-  return info?.supported === true && ['wsup', 'state_rf'].includes(info.protocol) ? info.protocol : null;
+function sizeText(bytes) {
+  return bytes >= 1e6 ? (bytes / 1e6).toFixed(1) + ' MB' : Math.round(bytes / 1e3) + ' KB';
 }
-function canFlashSelected() {
-  return Boolean(selectedDeviceInfo() && chosenProtocol());
+function fileName(image) { return String(image?.filename || '').replace(/^.*[\\/]/, '') || '(no name)'; }
+function hex(n, width) { return n.toString(16).padStart(width, '0').toUpperCase(); }
+function pairs(text) { return text.match(/../g).join(':'); }
+// A Hatch's Wi-Fi address is its Bluetooth address minus 2. On a Mac the Bluetooth address is hidden, but the
+// Hatch's Bluetooth name ends in the address's last three bytes, so the end of the Wi-Fi address is still known.
+function wifiAddress(address, name) {
+  const plain = String(address || '').replace(/[:-]/g, '');
+  if (/^[0-9a-f]{12}$/i.test(plain) && /^([0-9a-f]{2}[:-]){5}[0-9a-f]{2}$/i.test(address)) {
+    const value = (parseInt(plain, 16) - 2 + 2 ** 48) % 2 ** 48;
+    const full = pairs(hex(value, 12));
+    return {full, tail: full.slice(-8)};
+  }
+  const end = /([0-9a-f]{6})$/i.exec(String(name || ''));
+  if (end) return {full: null, tail: pairs(hex((parseInt(end[1], 16) - 2 + 2 ** 24) % 2 ** 24, 6))};
+  return {full: null, tail: null};
 }
-function protocolLabel(protocol) {
-  return {state_rf: 'legacy BLE state.rF', wsup: 'WSUP'}[protocol] || 'unsupported';
+function setupName(address, name) {
+  const tail = wifiAddress(address, name).tail;
+  return tail ? 'hatch-' + tail.replace(/:/g, '').toLowerCase() : 'hatch-xxxxxx';
 }
-function renderDeviceInfo() {
-  const info = selectedDeviceInfo();
-  byId('device-info').textContent = info
-    ? 'Address: ' + info.address + ' · Model: ' + (info.model || 'unknown') + ' · Firmware: ' + (info.firmware || 'unknown') + ' · Hardware: ' + (info.hardware || 'unknown') + ' · Protocol: ' + protocolLabel(info.protocol) + ' · ' + (canFlashSelected() ? 'Chosen update protocol: ' + protocolLabel(chosenProtocol()) + (byId('update-protocol').value === 'auto' ? ' (auto).' : ' (manual override).') : 'Unknown or unsupported protocol — choose WSUP or legacy BLE state.rF explicitly to enable flashing.')
-    : selected ? 'Not probed for this target. Probe the device to enable supported firmware actions.' : 'Select a device, then probe its version and protocol.';
+function chosenRoute(info, override) {
+  if (override === 'wsup' || override === 'state_rf') return override;
+  if (!info) return null;
+  if (info.verdict === 'ready' || (info.verdict === undefined && info.supported)) return info.protocol;
+  if (info.verdict === 'untested') return info.suggested || null;
+  return null;
 }
-function imageSafetySupported() {
-  return status?.firmware_image_safety === 1;
+// A new issue with what the Find step read from a Hatch this firmware is not for. Nothing personal is in it: the
+// Bluetooth address is left out.
+function modelReport(info, found) {
+  const body = ["Seen by the installer's Find step. Nothing was installed.", '',
+    '- Bluetooth name: ' + (found?.name || 'unknown'), '- Model it reports: ' + (info.model || 'unknown'),
+    '- Stock firmware: ' + (info.firmware || 'unknown'), '- Hardware version: ' + (info.hardware || 'unknown'),
+    '- Offers the update service: ' + (found?.wsup_service ? 'yes' : 'no'), '',
+    'What the box or the Hatch app calls it (for example Restore 3, Rest Mini): '].join('\n');
+  return REPO + '/issues/new?title=' + encodeURIComponent('Model seen: ' + (info.model || found?.name || 'unknown') + ' on ' + (info.firmware || 'unknown'))
+    + '&body=' + encodeURIComponent(body);
 }
-function esphomeSelectionReady() {
-  return !imageLoadUnconfirmed && !byId('esphome-file').files.length;
+function verdictOf(info, found) {
+  if (!info) return null;
+  const route = routeLabel(info.verdict === 'untested' ? info.suggested : info.protocol);
+  switch (info.verdict) {
+    case 'ready': return {kind: 'ok', title: 'Ready to install (route ' + route + ')', text: ''};
+    case 'too_old': return {kind: 'warn', title: 'Its stock firmware is too old for the install',
+      text: "Update it in Hatch's app: open the app, add the Hatch, let it update (it can take 10 minutes), then hold the two-arrows button and Scan again.",
+      action: 'scan'};
+    case 'untested': return {kind: 'info', title: 'Unknown version: you can try (route ' + route + ')',
+      text: 'No install has been run on stock ' + (info.firmware || 'this version') + ' yet. Tell us how it went.', link: ISSUES};
+    case 'unknown_model': return {kind: 'bad', title: 'Not a Rest or Rest+ (2nd gen)',
+      text: 'This firmware is not for it, and nothing is installed. Reporting it shows which other Hatch models could be done this way.',
+      links: [{href: modelReport(info, found), text: 'Report this model'}]};
+    default: return {kind: 'info', title: info.reason || 'No automatic route', text: 'Choose a route under Advanced.'};
+  }
 }
-function loadedImageText(info) {
-  return info ? 'SERVER-LOADED IMAGE: ' + (info.filename || '(filename unavailable)') + ' · ' + bytesText(safeCount(info.bytes)) + ' · SHA-256: ' + (info.sha256 || 'unavailable') : 'No image loaded — action unavailable';
+function wifiReport(wifi) {
+  if (!wifi) return null;
+  const reason = {AUTH_FAIL: 'the password looks wrong', HANDSHAKE_TIMEOUT: 'the password looks wrong',
+    NO_AP_FOUND: 'it cannot see that network (it needs 2.4 GHz)'}[wifi.reason];
+  switch (wifi.status) {
+    case 'STA_GOT_IP': return {kind: 'ok', text: 'Joined: it has an address.'};
+    case 'STA_CONNECTED': return {kind: 'info', text: 'Connected, waiting for an address.'};
+    case 'STA_DISCONNECTED': return {kind: 'bad', text: 'Not connected' + (reason ? ': ' + reason + '.' : '.')};
+    case 'NO_INTERNET': return {kind: 'ok', text: 'Joined, no internet (expected with the block).'};
+  }
+  return wifi.credentials_accepted ? {kind: 'ok', text: 'The Hatch took the Wi-Fi details.'} : null;
 }
-function updateControls() {
-  renderSubnet();
-  const device = status?.devices?.find(d => d.address === selected);
-  const busy = pending || !online || Boolean(status?.busy);
-  byId('image-server-warning').hidden = imageSafetySupported();
-  const file = byId('esphome-file').files[0];
-  byId('image-selection').textContent = file
-    ? 'NOT LOADED: ' + file.name + '. Click Load ESPHome image. Install is blocked until loading succeeds.'
-    : imageLoadUnconfirmed ? 'Image load not confirmed. Choose a file and load it successfully before installing.' : 'No pending file selection. Install uses only the server-loaded image shown above.';
-  byId('esphome-file').disabled = busy || !imageSafetySupported();
-  byId('load-esphome').disabled = busy || !imageSafetySupported() || !byId('esphome-file').files.length;
-  byId('scan').disabled = busy;
-  byId('probe').disabled = busy || !device;
-  byId('update-protocol').disabled = busy || !device;
-  renderDeviceInfo();
-  byId('flash').disabled = busy || !imageSafetySupported() || !esphomeSelectionReady() || !device?.wsup_service || !canFlashSelected() || !status?.images?.esphome || !byId('network-verified').checked;
-  byId('restore').disabled = busy || !imageSafetySupported() || !device?.wsup_service || !canFlashSelected() || !status?.images?.stock || !byId('network-verified').checked;
-  byId('wifi-scan').disabled = busy || !device?.wsup_service;
-  byId('wifi-configure').disabled = busy || !device?.wsup_service;
-  for (const id of ['wifi-ssid', 'wifi-password', 'network-verified', 'target-ip', 'target-prefix', 'subnet-ack']) byId(id).disabled = busy || !device?.wsup_service;
-  renderWifi();
-  byId('selection').textContent = device ? 'Selected: ' + (device.name || 'Unnamed device') + ' · ' + device.address : 'No device selected.';
-  const error = requestError || status?.error;
-  byId('error').hidden = !error;
-  byId('error').textContent = error || '';
+// The install's progress, from the server's install record and transfer counter.
+function installStages(install, transfer) {
+  if (!install) return [];
+  const after = ['sent', 'downloading', 'downloaded'];
+  const downloading = install.stage === 'downloading' || install.stage === 'downloaded';
+  const live = install.outcome === null || install.outcome === undefined;
+  const state = (done, failed, active) => done ? 'done' : failed ? 'failed' : active && live ? 'active' : '';
+  const sent = after.includes(install.stage) || Boolean(install.answer);
+  const okAnswer = install.answer === 'OK' || downloading;
+  const sentBytes = Number(transfer?.sent) || 0, total = Number(transfer?.total) || 0;
+  return [
+    {label: 'Sent the install request', state: state(sent, false, !sent)},
+    {label: install.answer && install.answer !== 'OK' ? 'The Hatch answered ' + install.answer
+      : sent && !live && !install.answer && !downloading ? 'No answer from the Hatch' : 'The Hatch answered OK',
+      state: state(okAnswer, Boolean(install.answer && install.answer !== 'OK') || (sent && !live && !install.answer), sent && !okAnswer)},
+    {label: 'It got the time', state: state(install.time === true || downloading, install.time === false, okAnswer && !downloading)},
+    {label: 'Downloading the firmware' + (downloading && total ? ' (' + sizeText(sentBytes) + ' of ' + sizeText(total) + ')' : ''),
+      state: state(install.stage === 'downloaded', !live && downloading && install.stage !== 'downloaded', install.stage === 'downloading'),
+      bytes: total ? [sentBytes, total] : null},
+    {label: 'Restarting on the new firmware', state: state(install.outcome === 'installed', false, install.stage === 'downloaded')},
+  ];
 }
-function render() {
-  const devices = Array.isArray(status.devices) ? status.devices : [];
-  if (!devices.some(d => d.address === selected)) { selected = ''; clearTargetInputs(); }
+// What to do when it does not go: the install guide's table, picked by what happened.
+// `mac` is the Hatch's Wi-Fi address (for a block rule), when known.
+function installAdvice(install, host, mac) {
+  if (!install || install.outcome === null || install.outcome === undefined) return null;
+  const port = host ? host.split(':')[1] : '8000';
+  const block = 'If your network stops it, or the Hatch reaches Hatch\'s cloud and ignores the request: for the install, block it from the internet except time.hatchbaby.com (TCP 80), or use the Windows Mobile Hotspot route.';
+  const extras = {copy: mac || null, copyLabel: 'Its Wi-Fi address', links: [{href: HOTSPOT, text: 'Mobile Hotspot route'}]};
+  if (install.outcome === 'installed')
+    return {kind: 'ok done', title: 'Installed. The Hatch is restarting into its set-up Wi-Fi.', text: ''};
+  if (install.outcome === 'refused') {
+    const code = install.answer || 'an error';
+    return {kind: 'bad', title: 'The Hatch answered ' + code,
+      text: code === 'E01'
+        ? 'This version wants the other route: choose it under Advanced, then Install again. Older than 7.1.503: update it in Hatch\'s app first.'
+        : 'Put it back in pairing mode (hold the two-arrows button until the clock shows on), scan and try again.'};
+  }
+  if (install.outcome === 'not_fetched') {
+    if (install.cloud) return {kind: 'bad', title: "It reached Hatch's cloud",
+      text: 'It ignores the install while it can reach Hatch\'s cloud. For the install, block it from the internet except time.hatchbaby.com (TCP 80), or use the Windows Mobile Hotspot route. Then try again.', ...extras};
+    if (install.answer === 'OK') return {kind: 'bad', title: 'It answered OK, then did not download',
+      text: (install.time === false ? 'It could not get the time: let time.hatchbaby.com (TCP 80) through.\n' : '')
+        + 'Check the Hatch can reach this computer on TCP ' + port + ': allow the flasher in the firewall.\n' + block
+        + (install.route === 'state_rf' ? '\nOn 7.1.503 a second try often works.' : ''), ...extras};
+    return {kind: 'bad', title: 'No answer from the Hatch',
+      text: 'Put it back in pairing mode (hold the two-arrows button until the clock shows on) and try again.\n'
+        + 'Check the Hatch can reach this computer on TCP ' + port + '. ' + block, ...extras};
+  }
+  return {kind: 'bad', title: 'It did not go', text: (install.error || 'The install stopped.')
+    + '\nPut the Hatch back in pairing mode (hold the two-arrows button until the clock shows on), scan and try again.'};
+}
+
+// Step 1: what the flasher checked itself ('ok', 'problem', 'checking') and what is left to the person ('todo').
+const CHECK_WORD = {ok: 'Checked', todo: 'To do', problem: 'Problem', checking: 'Checking'};
+function startChecks(st) {
+  const checks = st?.checks, running = Boolean(checks?.running);
+  const bt = checks?.bluetooth, addr = checks?.address, image = st?.images?.esphome;
+  const lines = [];
+  if (bt?.state === 'ok' || bt?.state === 'problem')
+    lines.push(bt.state === 'ok'
+      ? {state: 'ok', label: 'Bluetooth is on.', word: bt.earlier ? 'Checked earlier' : 'Checked'}
+      : {state: 'problem', label: 'Bluetooth', text: bt.text});
+  else lines.push(running ? {state: 'checking', label: 'Bluetooth'} : {state: 'todo', label: 'Bluetooth is on, on this computer.'});
+  const where = addr?.address || st?.advertise;
+  if (addr?.state === 'ok') lines.push({state: 'ok', label: "Your computer's address: " + where});
+  else if (addr?.state === 'problem') lines.push({state: 'problem', label: "Your computer's address: " + where, text: addr.text});
+  else lines.push(running ? {state: 'checking', label: "Your computer's address"} : {state: 'todo', label: "Your computer's address" + (where ? ': ' + where : '')});
+  lines.push(image ? {state: 'ok', label: 'Firmware: ' + fileName(image) + ' (' + sizeText(Number(image.bytes) || 0) + ')'}
+    : {state: 'problem', label: 'No firmware loaded', text: 'Start the flasher with the firmware file, or load one under Advanced.'});
+  const port = Number.isInteger(st?.port) ? st.port : 8000;
+  lines.push({state: 'todo', label: 'The Hatch will join the same Wi-Fi as this computer, and can reach it on TCP ' + port + '.',
+    text: 'If the firewall asks, allow the flasher on private networks.'});
+  lines.push({state: 'todo', label: 'The Hatch is plugged in and close by.', text: 'Checked in the next step.'});
+  lines.push({state: 'todo', label: "It runs Hatch's own firmware, 7.1.503 or newer.", text: 'The next step reads it.'});
+  return lines.map(line => ({...line, word: line.word || CHECK_WORD[line.state]}));
+}
+function startProblem() { return startChecks(status).some(line => line.state === 'problem'); }
+// Step 2: which picture a model gets.
+function deviceDrawing(model) { return {'RIOT Plus': 'rest-plus', 'RIOT': 'rest'}[model] || 'unknown'; }
+function deviceLabel(model) { return {'RIOT Plus': 'Hatch Rest+ (2nd gen)', 'RIOT': 'Hatch Rest (2nd gen)'}[model] || modelName(model); }
+// Product pictures, from img/ (img/embed.py writes this block; test_pictures.py checks it).
+const PICTURES = {
+  'rest-plus': 'data:image/jpeg;base64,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',
+  'rest': 'data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAUDBAQEAwUEBAQFBQUGBwwIBwcHBw8LCwkMEQ8SEhEPERETFhwXExQaFRERGCEYGh0dHx8fExciJCIeJBweHx7/2wBDAQUFBQcGBw4ICA4eFBEUHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh7/wAARCAEsALADASIAAhEBAxEB/8QAGwAAAgMBAQEAAAAAAAAAAAAAAAIBAwQFBgf/xAA4EAACAQMCBAYBAgIJBQAAAAAAAQIDBBESIQUxQVEGEyIyYXEUI0JSgQcVJDNDVGJykjREU2PB/8QAGQEBAQEBAQEAAAAAAAAAAAAAAAECAwQF/8QAHxEBAQEAAgIDAQEAAAAAAAAAAAERAgMSMRMhQTIi/9oADAMBAAIRAxEAPwD7cD5AD5H2GEIcRDhKCcNbtYRARiqjemMotc23syfX6Smg1J6Y7t7JIH6ZOMtnHmuwsqyUXTa1JrDUFu/p9zTTtbuKptW1WhbNenzYPf7kS8uM/VqiDTWpNNcslmHjONu5f+FdqLnXu7C33xGMaieUZ6lXhUadZXF7VqPTmPlQbWV9E+TiiXFpZaeO5HTItlc8Gu1QdJ3E6yWdFTMNX8ma60eC0rV3tWUnCE94xqdexzvdJTxZ4tSemLTfZEao5xlZ5F7r8L/FjeUOG1HRbzUc6mlss8yi7Kd3S4VL8WHqyp6pSXZE+eHixOrSUXJ1IqKeG+zH1LTqytPcsXHaElaKpw6nCpV/vJuPphD5Xce1u6d3GvShGlb1ISbp0J868ejiZ+fieLPKUYvDaTCMoylGMZJyl7Uuo873isZKdpwy3pOfpcKk02TOpxlRkoeHbe5lRksONwoylnoicu/ieJINTnKEHqnH3Jc0S00m3slzfY4Xizx1wLwnawj/AEh+Ga/hvh9zUxC7pVnVc59ttz2HD+FcO4jw634hwi5qPh95FOFOp7t1sy8O7jTxcyUZRUXJNKXtb6hh4zjbuLdU/wADi/8AU15VbupRc7eCeVpXMaEtVNw7HXyl9JZjMD5AD5HVpCGT9Sj3FQ6aTXcsSifpeOf0dXhfBJ33lTuK06cJyxGknu13+jmWS13SU90zvefNRlpnhxj5cJL9px7Zfwijxxc3vhzwleX/AIM8PvjvF6HooWa98qj5N/6V1Pm/hLjta/s5XP8ASZ4tveE+I5NutweMZKhQ7LCX/wBPqv5lWiqUKNX8fRB66uN6j7DVrudWmp1rCzuHJYbdJSqP7yeO8OVbx5Cd54UmqF/G5sqtpjylVhCW9TosFVtXlRja28ZU6dOnUlKdSl++LeyR638ThkU6suGW8dax5WlJZ747i0+GcL0/pcNtKU3zUqr1P6Q+PkY87Sqypwu7mytpXLjLNCvXazHvH6GsbzhtLzOIS4a520I6p2st5zq918HoKllwzQoLhdWEVvJSbWX3+hqVpw9NVbbh9JKPOMpcyeFXHlrLitlb8RuL6+1XXC+JRUZWU4Nyt5Llp7LuPW4nbz4tG/hXr07jh0MWNrbpq3nH/wBi6yPXS8qcnH8ekopZitC2Cm4eWn5VOMpPDkqa2J8dXHmal07u9uKdSzcVdUHGvFR9CT56ezKaUKtera1bPhNS6VlTdGhKptVp7Yy2eqderGnqVVa849i5C1dcpx/V2W6/bv8AyNfBDHmKFhxNU4JcPuI3+vLq3Ek6aXwaK/CPEtam7W54lwihFNSVSjFqsvtncreZNrzEpL/exc0lvGnj+eS8eiGPN1PA3h+7nTq+KnxXxW6ctUKF/JToQfRpfB6r8i4hRhaWlO2oWsFhJL1RXTH0UKc5e2eETGZ0nVxhhbLh1lbfkVX5l1c1d1XrvM4Lsn2ONNONxOK7noqD1Ta/0s4NdYu5fZ04ySOXP2yA+QA+R6FQhmt0+wqGYSrrZLXq6nRjUlnO28cPY59tzNkWc6saIvLhlalDkmXKTUnJPTJ82tsmaD3Rcmc62s5tN74edyVGDrea4Rc+7XIRMZMmh8zw4urUkm8+qWRcLOSGwyQOm+7Btt5yxMhkLpnvLITk3HS8NC5IbCahenkLLDWAbFbLDQvTyJiI2TFlxda7V4qr6wca9ShfTXQ6tB/qI5fGPTeNhz5MAPkAPkegQhpLYVDiouoL0Gqn7Y/RnoY0YNFPkkc6sXR5lyKY8y5HOtp6EoOgIyJZBLIAAAkCAZOGQwIFlzGFkWBGTHmQwi1ko0UXiomYfEC/tMHg2Qe6x3M/HsaoT/b3DPJxwfIAPQiEP1QqRMd5pEqVoomin0KIR0l8OhyqxogWoqgWoxWzLkALkSlkggBmiMAQSuYYJS3AmQg8hGArFY7FlzLAjIiM0Qo4KLYPDKuPQ/stORbFZ6kcaeqxhtjASuCAAehkDU1mohRqbfmLBL6GzG6LoIqjnKL4I42rPpbBbDoWI6RlpK5DRI6BkgZkAATQC5kgDRIRjyECoFlzHwLJIsCggBGsDZwhuKxzw6LEft27lt/6uGtduRErzoAB6GQPRWaiELbZesnL0sbIrdGiKKkt0XLocK1ixIlAgSMmG6ATFbjAKgJaDAMABgMAwMUbAYAQiQzRD5FgrYIZkJF0PBJvcsqrVZVEyrHL7NLWujNBK8uAAehkGi0Tbb6IzmqwXpl9mefpePtsis4aLERTWw6W5xdDxGQRQyRECJwTgCGBAABQAErmTQYIewxDWRqYRtCtN7jNB0KYraYJDMgGJylzNFrvri+b5GfqjVaL9RhLHlAbwgJPUwj9rfY2cNWaTk+rMed5I6VjDFvH5Mdn8rx9tECxEQQ6R59dExY6bFSLEiwG7DA2Ax8ALgMDY+Ax8EoNKDSu4wARpIkschiGAjQrRZj4En7hArQuBwwULyNVq/Wn1ZnwXWr/AFYoM15UABnq4sElnB2rSP8AZ4fRxlvhfJ3reOKFNNb4OPYvH2eC2LEggh0jk6CK5FgqGAAwSvknK7gLgMDLDJwAmAwPgMAJgMD4IwBW89xWixoVgVtEktBh9gJh7iyKw8rZlcU8l9PczfZ+PIkogG8I9vGOSKazUh9nooRxCP0cG3j+tBZ6nokvTH6OHZWuMTBDY3CI6Ry1vEJDJEpDKI0wrWwun4LQGmEjHYnAwDTC4DAwDTC4DAwDTFbQuC1ojSNMV4DA+CcDTKRIspoV7LJZTZm+1z6eODGdgGhjWsn0Pxw5LeGrXeJdj0OMbdjh8DgpcQllbI9BjMnseTsduBUh0iVFDpHJtCQ2CUhsAJgMDtEYAXAYHSDACYDA+AwAmAwPghoBcA0NgAK2icDYQYARxyNFYJGSRP1K8UGcbgSj6LzW66PhuOq9k/g7uPXL7OR4Zi3qZ2+bPF2cvt6OE+kJDJEpE4OetDBBOAwNAuZOPgmKwxhoraILQGioC0BoqJSLBZIaIx8CyW42PslLYCsCwhlCDRIXuGyErxBEniLZINZTR73ld7wylGi5y2T5HWjtJ5OLwaei2SOtGeTxdnt6eHpfHGB8FUGPk5tGwGBcjACXYnDBBn5AMMjAN7hkAwAZDIAGMgGQI2BkNkZ2LBORW0Q2JKaXUodJt7ESenmyipX0xyuZU6kp9SW4jzBK9O/NkpDNel7Hut+nnkdCy9FrGS3eeR0addpLMUc/ha126XY2eW3J46Hg5cv9fbrLjZTrJ9C9YaTyYYQaJzVTeM4HlGtbsPPIbUjHGrUXMbzfkeUTWrUg1GbzfkPOXcmw1fKW5GplDrLuR5y7jYa05l2QZkt8IyOtMPNqPYbDa1uo1+1EebnOpJGVOqyXCpLGR5w1fKpHuVyuIp4SK1Qm+48bdL3cx5w2klcv+FFeqUumDUqVNLoKoJdDN7Im1mVHL3ky2EFH5LJchTF52m15hImSejbYZIdLJ9S+nKNfBsJNdDoUvdP7OZw2SjUazg6dPZvO2WfP7fba+A6EgOjiabCxyCMIfwIFyGiXcWVHlU3+xDqFCMcOlHIJ4ZElqrRS5DyUkKdLVvBDKnS1400v5nRrXCs5woKhTmpR1Zk9zJNuvVwraOeyY8hTKENKxBZzvgZUoOrqUUo46Gjh1OM6ldVfTpW2Su2li5oU5RzGU2pfQ8hXbKVSdOMIKWH6s9S6VtWpwlOtpSbelIvoKip3kYJ5j7cdfozqjXcMtVXlZxJGMGeFRvKxgHnk3n5CM4tSSXLZvsRjSsZyS6UrSAGRlc2yRAxH7vgdbrK3Qs2nBuLUvo3P6HnEhkiVEsjHG59OMot46Z5OpCopRXwYtOIathLa8oxu42s5aalTeOeWDzd/pY61Nl0TNRkp1HCm/Mx7pR5I0U5Rk8Rmnjqjy4p1yGiKuxMWJBYlnPwLqzKMY88kpkSjupU9pLuUbrqtToVlCvRVRxpqSkyu5pRUaN5TqOmpvfBLuKFWEVdxnKa2enlgpvK0K0VShGSpR9qZA0PNhNyVWlNZ2yX0LupO5hRqUKWiTw5JboxQhSS9gP0yUobNcmQWVm6V63bqXPbBotKt3Gu6ly5aMbZMsaul6lKWomVe4rpxqTjpXIDPNOUqsaftlLLGm03mPLGAbUK2qDWjG6FjpSwpIluCGLOK06RpvHz9FU5qEXWrPyaS5ym9ifdEwbjDRHrz+jk8R4jTjeLh9jLVF+6a6HN4zx9XFSVnwhynWlt53+Gl1/mNwKxlQpy1vVr3k3zO3XwStcUWJbERSHR75U1OfTg4nibhivrTTGcqFVLMK0f2vsdoipBVI4lvH+Hozl2cdJXl/DXiutZyjwfxZbTpqG1vd0V6ZdtR7qzr+ZBVqU6VWM1lTi9pLuebv+HW9zTdKrT1Qf7ehyafCr7hk/M4Vd1FFe2lN5jFdkjheFa179VHJvWsMZSPIWniTi9BaeIWUaiXN049DfQ8U8Mm/wBSnWoLvJNmLB6OMh0zkUuPcFn/AHfEIyn1i4tYRop8Ss6nsvqK+yYN7ayRlGX8q1/dfUJPumH5dp/nKP8AyRmwa8kSexgnxXh0M6uI0XjsiiXiHg8H67rWlzUVuxg6eRKkt1ucir4k4e/+mo1qj6GWfiC8ntQ4fKD7z3TNfHU16TFVRzGMX9lFe6pUE3eV6VKP8PVHnpy47d71q8KVN/wbMIcMpPetKdeXWU3nJZ12mtV5x+jFtcOtKt2+WUjm1bfiXEo6r+4caX/iR1bWjGhHFBeV/t2L4RUOmr5Z149cns1isbC0oW+m3oeWuqfU2QkoLCiPqec7CuT7I7TjEtZ0MhYj9DaIGi8JgiRSIcVLoVTpxk2saWupeQ9+ZzsVR5M4p6a0WuvcplQhJbtv7ijbhdkIc7x01zqnD7WS/Uoxmu0VuVPhVjL/AAZxOstuWwE8TXJjwa0xtQdT5lJ5J/qa1/yi/wCbOsGX3NThDXPhwq1h/wBvF/GS+FpaRaULGnq6NmxES3i0PCGqoUYw/wAGmv8Aaiz1rHlQfzlFlKKSBZTe7LiI/b63n4Jio6cpYRIanTnCccZ0tblkBlICJPTQpSXOEnj+YZcdl1NYJFkRXnKElGPKMHJfZi/Iq/1TWutX6qWUzUH/2Q==',
+};
+// Step 2: what it is doing now, or what went wrong. null when there is nothing to say.
+function findStage(st, action, name) {
+  const working = Boolean(st?.busy);
+  if (working && action === '/api/scan') return {kind: 'working', text: 'Looking for Hatches nearby… (15 s)'};
+  if (working && action === '/api/probe')
+    return {kind: 'working', text: st.operation === 'Reading its model and firmware' ? 'Reading its model and firmware…' : 'Connecting to ' + (name || 'the Hatch') + '…'};
+  if (!working && st?.error && action === '/api/probe')
+    return {kind: 'bad', text: 'Could not connect: is it still in pairing mode? Hold the two-arrows button again.'};
+  if (!working && st?.error && action === '/api/scan') return {kind: 'bad', text: 'Scan did not work: ' + st.error};
+  return null;
+}
+function signalWord(rssi) { return rssi == null ? '' : rssi >= -65 ? 'strong signal' : rssi >= -80 ? 'good signal' : 'weak signal'; }
+
+// ---------- DOM helpers ----------
+function h(tag, props, ...children) {
+  const node = document.createElement(tag);
+  for (const [key, value] of Object.entries(props || {})) {
+    if (key === 'class') node.className = value; else node[key] = value;
+  }
+  for (const child of children) if (child !== null && child !== undefined && child !== false) node.append(child);
+  return node;
+}
+// Text and lists are written only when they change: the page looks at the flasher every 1.5 s, and rewriting the
+// same text would drop whatever someone has selected in it.
+function setText(node, text) { text = String(text ?? ''); if (node.textContent !== text) node.textContent = text; }
+function setChildren(node, key, build) {
+  if (node.dataset.key === key) return;
+  node.dataset.key = key;
+  node.replaceChildren(...build());
+}
+async function copyText(text, button) {
+  let done = false;
+  try { await navigator.clipboard.writeText(text); done = true; } catch (_) {
+    try {   // no clipboard API: copy a selection
+      const area = h('textarea', {value: text});
+      area.setAttribute('readonly', '');
+      area.style.position = 'fixed'; area.style.opacity = '0';
+      document.body.append(area); area.select(); done = document.execCommand('copy'); area.remove();
+    } catch (_) {}
+  }
+  if (button) { button.textContent = done ? 'Copied' : 'Select and copy'; setTimeout(() => { button.textContent = 'Copy'; }, 1500); }
+  return done;
+}
+function copyLine(label, value) {
+  const button = h('button', {type: 'button', class: 'copy-button', textContent: 'Copy'});
+  button.addEventListener('click', () => copyText(value, button));
+  return h('p', {class: 'copy'}, label ? label + ': ' : '', h('code', {textContent: value}), button);
+}
+function note(node, advice) {
+  node.hidden = !advice;
+  if (!advice) return;
+  node.className = (node.id === 'verdict' ? 'verdict ' : 'note ') + advice.kind;
+  const busyNow = advice.action === 'scan' && busy();
+  setChildren(node, JSON.stringify([advice, busyNow]), () => {
+    const parts = [h('strong', {textContent: advice.title})];
+    for (const line of String(advice.text || '').split('\n')) if (line) parts.push(h('p', {textContent: line}));
+    if (advice.copy) parts.push(copyLine(advice.copyLabel, advice.copy));
+    for (const l of advice.links || []) parts.push(h('p', {}, h('a', {href: l.href, target: '_blank', rel: 'noopener', textContent: l.text})));
+    if (advice.link) parts.push(h('p', {}, h('a', {href: advice.link, target: '_blank', rel: 'noopener', textContent: 'Report how it went'})));
+    if (advice.action === 'scan') parts.push(h('button', {type: 'button', class: 'primary', textContent: 'Scan again', disabled: busyNow,
+      onclick: () => post('/api/scan', {})}));
+    return parts;
+  });
+}
+
+// ---------- state readers ----------
+function devices() { return Array.isArray(status?.devices) ? status.devices : []; }
+function device() { return devices().find(d => d.address === selected) || null; }
+function info() { return selected && status?.device_info?.address === selected ? status.device_info : null; }
+function busy() { return pending || !online || Boolean(status?.busy); }
+function override() { return byId('update-protocol').value; }
+function route() { return chosenRoute(info(), override()); }
+function host() { return typeof status?.advertise === 'string' && Number.isInteger(status?.port) ? status.advertise + ':' + status.port : ''; }
+function install() { return status?.install && status.install.address === selected ? status.install : null; }
+function imageSafetySupported() { return status?.firmware_image_safety === 1; }
+function esphomeSelectionReady() { return !imageLoadUnconfirmed && !byId('esphome-file').files.length; }
+function loadedImageText(image) {
+  return image ? fileName(image) + ' · ' + sizeText(Number(image.bytes) || 0) + ' · SHA-256 ' + (image.sha256 || '?') : 'none loaded';
+}
+function canInstall(image) {
+  return !busy() && imageSafetySupported() && Boolean(device()?.wsup_service) && Boolean(route())
+    && Boolean(status?.images?.[image]) && (image !== 'esphome' || esphomeSelectionReady());
+}
+function canLeave(n) {
+  if (n === FIND) return Boolean(device()?.wsup_service && route());
+  if (n === INSTALL) return install()?.outcome === 'installed';
+  return true;
+}
+
+// ---------- rendering ----------
+function renderSteps() {
+  const list = byId('steps');
+  setChildren(list, String(step), () => STEPS.map((name, index) => {
+    const n = index + 1;
+    const reachable = n < step;
+    const item = h('li', {class: n === step ? 'current' : reachable ? 'done' : ''},
+      h('button', {type: 'button', textContent: SHORT[index], disabled: !reachable && n !== step,
+        title: name, onclick: () => { if (reachable) go(n); }}));
+    if (n === step) item.setAttribute('aria-current', 'step');
+    return item;
+  }));
+  setText(byId('step-count'), 'Step ' + step + ' of ' + STEPS.length + ' · ' + STEPS[step - 1]);
+  for (let n = 1; n <= STEPS.length; n++) byId('step-' + n).hidden = n !== step;
+  byId('back').hidden = step === START;
+  byId('back').disabled = step === INSTALL && Boolean(status?.busy);
+  byId('next').hidden = step === STEPS.length || (step === INSTALL && install()?.outcome !== 'installed');
+  const problem = step === START && startProblem();
+  setText(byId('next'), step === START ? (problem ? 'Continue anyway' : 'Start') : step === WIFI ? 'Next: install'
+    : step === INSTALL ? 'Next: set it up' : 'Next');
+  byId('next').className = problem ? '' : 'primary';
+  byId('next').disabled = !canLeave(step);
+  byId('again').hidden = step !== STEPS.length;
+}
+function renderStart() {
+  const lines = startChecks(status);
+  setChildren(byId('checks'), JSON.stringify(lines), () => lines.map(line => h('li', {class: line.state},
+    h('span', {class: 'check-label', textContent: line.label}), h('span', {class: 'check-word', textContent: line.word}),
+    line.text ? h('span', {class: 'check-text', textContent: line.text}) : null)));
+  byId('check-again').disabled = !online || Boolean(status?.checks?.running) || !status?.checks;
+}
+function renderFind() {
+  const d = device(), i = info();
+  byId('scan').disabled = busy();
+  setText(byId('scan'), devices().length ? 'Scan again' : 'Scan');
+  byId('scan').className = devices().length ? 'quiet' : 'primary';
+  const scanning = Boolean(status?.busy && lastAction === '/api/scan');
+  const stage = findStage(status, lastAction, d?.name);
+  byId('find-status').hidden = !stage;
+  byId('find-status').className = 'stage ' + (stage?.kind || '');
+  setText(byId('find-status'), stage?.text || '');
   const list = byId('devices');
-  // Preserve keyboard focus across status refreshes.
-  const focusedAddress = list.contains(document.activeElement) ? document.activeElement.value : null;
-  list.replaceChildren();
-  if (!devices.length) {
-    const empty = document.createElement('div');
-    empty.className = 'empty';
-    empty.textContent = 'No devices found yet. Enter setup mode, then start a scan.';
-    list.append(empty);
+  const key = JSON.stringify([devices(), selected, busy(), scanning]);
+  if (key !== listKey) {
+    listKey = key;
+    const focused = list.contains(document.activeElement) ? document.activeElement.value : null;
+    const rows = devices().map(dev => {
+      const radio = h('input', {type: 'radio', name: 'device', value: dev.address, checked: dev.address === selected,
+        disabled: busy() || !dev.wsup_service});
+      radio.addEventListener('change', () => selectDevice(dev.address));
+      const row = h('label', {class: 'device' + (dev.wsup_service ? '' : ' off')}, radio,
+        h('span', {class: 'device-body'}, h('span', {class: 'device-name', textContent: dev.name || 'Unnamed'}),
+          h('span', {class: 'device-meta', textContent: [signalWord(dev.rssi), dev.wsup_service ? '' : 'not a stock Hatch'].filter(Boolean).join(' · ')})));
+      if (focused === dev.address) setTimeout(() => radio.focus({preventScroll: true}), 0);
+      return row;
+    });
+    if (!rows.length && !scanning) rows.push(h('div', {class: 'empty', textContent: 'No Hatch found yet. Put it in pairing mode and scan.'}));
+    list.replaceChildren(...rows);
   }
-  for (const device of devices) {
-    const label = document.createElement('label'); label.className = 'device';
-    const radio = document.createElement('input');
-    radio.type = 'radio'; radio.name = 'device'; radio.value = device.address;
-    radio.checked = selected === device.address;
-    radio.disabled = Boolean(status.busy) || pending;
-    radio.addEventListener('change', () => { selected = device.address; clearTargetInputs(); updateControls(); });
-    const body = document.createElement('span'); body.className = 'device-body';
-    const name = document.createElement('span'); name.className = 'device-name'; name.textContent = device.name || 'Unnamed device';
-    const meta = document.createElement('span'); meta.className = 'device-meta';
-    meta.textContent = device.address + (device.rssi != null ? ' · ' + device.rssi + ' dBm' : '');
-    const service = document.createElement('span');
-    service.className = 'service' + (device.wsup_service ? ' verified' : '');
-    service.textContent = device.wsup_service ? 'Stock BLE/control service: yes (protocol requires probe)' : 'Stock BLE/control service: no';
-    body.append(name, meta, service); label.append(radio, body); list.append(label);
-    if (focusedAddress === device.address) radio.focus({preventScroll:true});
-  }
-  for (const image of ['esphome', 'stock']) {
-    const info = status.images?.[image];
-    byId(image + '-info').textContent = loadedImageText(info);
-  }
-  byId('download-host').textContent = typeof status.advertise === 'string' && Number.isInteger(status.port)
-    ? status.advertise + ':' + status.port
-    : 'Unavailable — restart the updated server before flashing';
-  const sent = safeCount(status.transfer?.sent);
-  const total = safeCount(status.transfer?.total);
-  byId('progress').max = total || 1;
-  byId('progress').value = Math.min(sent, total || 0);
-  byId('bytes').textContent = bytesText(sent) + (total ? ' / ' + bytesText(total) : '') + ' offered by the HTTP server';
-  byId('activity').textContent = status.busy ? 'Working' : 'Idle';
-  byId('operation').textContent = status.operation || (status.busy ? 'Operation in progress…' : 'No operation running.');
-  const events = byId('events'); events.replaceChildren();
-  for (const event of (Array.isArray(status.events) ? status.events : [])) {
-    const row = document.createElement('li');
-    const time = document.createElement('time'); time.textContent = event.time == null ? '' : String(event.time);
-    const message = document.createElement('span'); message.textContent = event.message || '';
-    row.append(time, message); events.append(row);
-  }
-  if (!events.childElementCount) { const row = document.createElement('li'); row.textContent = 'No events yet.'; events.append(row); }
-  updateControls();
+  byId('reading').hidden = !d || !i;
+  byId('probe').disabled = busy() || !d?.wsup_service;
+  if (!d || !i) return;
+  setText(byId('r-address'), d.address);
+  const picture = deviceDrawing(i.model);
+  byId('r-picture').dataset.drawing = picture;
+  byId('r-picture').hidden = !PICTURES[picture];
+  byId('r-picture').src = PICTURES[picture] || '';
+  setText(byId('r-model'), deviceLabel(i.model));
+  setText(byId('r-firmware'), i.firmware || 'unknown');
+  setText(byId('r-hardware'), i.hardware || 'unknown');
+  const advice = verdictOf(i, d);
+  if (override() !== 'auto') advice.text = (advice.text ? advice.text + ' ' : '') + 'Route set by hand under Advanced: ' + routeLabel(override()) + '.';
+  note(byId('verdict'), advice);
 }
-async function refresh() {
+function renderBlock() {
+  const d = device();
+  const mac = wifiAddress(d?.address, d?.name);
+  setText(byId('wifi-mac'), mac.full || (mac.tail ? '…:' + mac.tail : 'not known'));
+  byId('copy-mac').hidden = !mac.full;
+  setText(byId('wifi-mac-note'), mac.full ? 'Its Bluetooth address minus 2.'
+    : mac.tail ? 'This computer does not show the full Bluetooth address. Find the Hatch in your router by this ending once it joins.'
+    : 'Find the Hatch in your router once it joins.');
+  byId('block-done').checked = blockChoice === 'done';
+}
+function renderWifi() {
+  const wifi = status?.wifi?.address === selected && selected ? status.wifi : null;
+  const select = byId('wifi-networks');
+  const names = (Array.isArray(wifi?.networks) ? wifi.networks : []).map(n => typeof n === 'string' ? n : n?.ssid).filter(Boolean);
+  const key = JSON.stringify(names);
+  if (select.dataset.key !== key) {
+    select.dataset.key = key;
+    const previous = select.value;
+    select.replaceChildren(new Option(names.length ? 'Choose a network' : 'Find networks first, or type the name below', ''),
+      ...names.map(name => new Option(name, name)));
+    select.value = previous;
+  }
+  setText(byId('wifi-busy'), status?.busy && lastAction === '/api/wifi_scan' ? 'Asking the Hatch, up to a minute…'
+    : status?.busy && lastAction === '/api/wifi_configure' ? 'Sending, then watching it join…' : '');
+  select.disabled = busy() || names.length === 0;
+  const ok = Boolean(device()?.wsup_service);
+  byId('wifi-scan').disabled = busy() || !ok;
+  byId('wifi-configure').disabled = busy() || !ok;
+  byId('wifi-ssid').disabled = byId('wifi-password').disabled = busy() || !ok;
+  const report = wifiReport(wifi);
+  note(byId('wifi-result'), report ? {kind: report.kind, title: report.text, text: ''} : null);
+}
+function renderInstall() {
+  const d = device(), i = info(), image = status?.images?.esphome;
+  setText(byId('i-hatch'), d ? (d.name || 'Unnamed') + (i ? ' · ' + modelName(i.model) + ' · stock ' + (i.firmware || '?') : '') : 'none chosen');
+  setText(byId('i-route'), route() ? routeLabel(route()) + (override() !== 'auto' ? ' (set by hand)' : '') : 'none');
+  setText(byId('i-image'), image ? fileName(image) + ' · ' + sizeText(Number(image.bytes) || 0) : 'none loaded (see Advanced)');
+  const record = install();
+  const running = Boolean(record && (record.outcome === null || record.outcome === undefined));
+  byId('flash').disabled = !canInstall('esphome');
+  setText(byId('flash'), record && record.outcome && record.outcome !== 'installed' ? 'Try again' : 'Install');
+  byId('flash').hidden = running || record?.outcome === 'installed';
+  byId('install-hint').hidden = Boolean(record);
+  const list = byId('install-progress');
+  list.hidden = !record;
+  const stages = installStages(record, status?.transfer);
+  const seconds = running && installStarted ? Math.round((Date.now() - installStarted) / 1000) : null;
+  setChildren(list, JSON.stringify([stages, seconds]), () => {
+    const items = stages.map(s => {
+      const label = h('span', {textContent: s.label});
+      if (s.bytes && s.state === 'active') {
+        const bar = h('progress', {max: s.bytes[1], value: s.bytes[0]});
+        bar.setAttribute('aria-label', 'Downloaded');
+        label.append(bar);
+      }
+      return h('li', {class: s.state}, label);
+    });
+    if (seconds !== null)
+      items.push(h('li', {class: 'elapsed', textContent: 'Time so far ' + Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0')}));
+    return items;
+  });
+  note(byId('install-outcome'), installAdvice(record, host(), wifiAddress(d?.address, d?.name).full));
+}
+function setupNameOf() { const d = device(); return setupName(d?.address, d?.name); }
+function renderSetup() {
+  const name = setupNameOf();
+  setText(byId('ap-name'), name);
+  const hatch = found?.name === name && found?.state === 'found' ? found.hatch : null;
+  byId('finding').hidden = name === 'hatch-xxxxxx';
+  byId('finding-wait').hidden = Boolean(hatch);
+  byId('found').hidden = !hatch;
+  if (hatch) {
+    setText(byId('found-name'), hatch.name + '.local');
+    setText(byId('found-address'), hatch.address);
+    setText(byId('found-fw'), hatch.fw + (hatch.label ? ' · ' + hatch.label : ''));
+    byId('found-open').href = hatch.url;
+    byId('found-ip').href = hatch.ip_url;
+    setText(byId('found-ip'), hatch.ip_url);
+  }
+  byId('unblock-note').hidden = blockChoice !== 'done';
+  const improv = status?.improv;
+  const show = Boolean(status?.auto_wifi && improv?.address === selected);
+  byId('improv-note').hidden = !show;
+  if (show) setText(byId('improv-note'), improv.joined
+    ? 'It joined your Wi-Fi' + (improv.urls?.length ? ': ' + improv.urls.join(', ') : '.')
+    : 'Giving it Wi-Fi over Bluetooth: hold the bottom button when asked.');
+}
+// Step 5: ask the flasher every few seconds whether the Hatch is on the home Wi-Fi yet, until it is.
+async function lookForHatch() {
+  const name = setupNameOf();
+  if (step !== SETUP || name === 'hatch-xxxxxx' || (found?.name === name && found?.state === 'found')) return;
+  if (Date.now() - findAsked < 3000) return;
+  findAsked = Date.now();
   try {
-    const response = await fetch('/api/status', {cache:'no-store'});
-    if (!response.ok) throw new Error('Status request failed (HTTP ' + response.status + ').');
-    status = await response.json(); online = true;
-    byId('connection-text').textContent = 'Connected';
-    byId('connection').dataset.online = 'true';
-    render();
-  } catch (error) {
-    online = false;
-    byId('connection-text').textContent = 'Disconnected';
-    byId('connection').dataset.online = 'false';
-    updateControls();
-  }
+    const response = await fetch('/api/find?name=' + encodeURIComponent(name), {cache: 'no-store'});
+    if (!response.ok) return;   // an older flasher without the lookup: the steps above still say it all
+    const answer = await response.json();
+    if (answer?.name === setupNameOf()) { found = answer; updateControls(); }
+  } catch (_) {}
 }
-async function post(path, payload) {
-  if (pending || !online || status?.busy) return;
-  pending = true; requestError = ''; updateControls();
-  try {
-    const response = await fetch(path, {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});
-    if (!response.ok) {
-      const detail = path === '/api/wifi_configure' ? '' : await response.text();
-      throw new Error('Request failed (HTTP ' + response.status + ')' + (detail ? ': ' + detail : '.'));
-    }
-    await refresh();
-  } catch (error) { requestError = path === '/api/wifi_configure' ? 'Wi-Fi configuration request failed. Password cleared; check device status before retrying.' : error.message || 'Request failed.'; }
-  finally { pending = false; updateControls(); }
-}
-async function loadEsphomeImage() {
+function renderAdvanced() {
+  byId('update-protocol').disabled = busy();
+  setText(byId('esphome-info'), 'Loaded: ' + loadedImageText(status?.images?.esphome));
+  setText(byId('stock-info'), 'Loaded: ' + loadedImageText(status?.images?.stock));
+  byId('image-server-warning').hidden = imageSafetySupported();
+  byId('esphome-file').disabled = busy() || !imageSafetySupported();
   const file = byId('esphome-file').files[0];
-  if (!file || pending || !online || status?.busy || !imageSafetySupported()) return;
-  imageLoadUnconfirmed = true;
-  pending = true; requestError = ''; updateControls();
-  try {
-    if (!file.size || file.size > 8 * 1024 * 1024) throw new Error('Choose a non-empty ESPHome app binary no larger than 8 MiB.');
-    const body = await file.arrayBuffer();
-    const response = await fetch('/api/image/esphome', {method:'POST', headers:{'Content-Type':'application/octet-stream', 'X-Image-Filename':encodeURIComponent(file.name)}, body});
-    if (!response.ok) {
-      const detail = await response.text();
-      throw new Error('Image load failed (HTTP ' + response.status + ')' + (detail ? ': ' + detail : '.'));
-    }
-    const loadedStatus = await response.json();
-    if (loadedStatus.firmware_image_safety !== 1 || !loadedStatus.images?.esphome?.sha256 || loadedStatus.images.esphome.filename !== file.name || loadedStatus.images.esphome.bytes !== file.size) throw new Error('Server did not confirm the selected image. Restart the updated server and load it again.');
-    status = loadedStatus;
-    byId('esphome-file').value = '';
-    imageLoadUnconfirmed = false;
-    render();
-  } catch (error) { requestError = error.message || 'Image load failed.'; }
-  finally { pending = false; updateControls(); }
-}
-byId('esphome-file').addEventListener('change', () => { imageLoadUnconfirmed = true; updateControls(); });
-byId('load-esphome').addEventListener('click', loadEsphomeImage);
-function clearTargetInputs() {
-  byId('update-protocol').value = 'auto';
-  byId('wifi-password').value = '';
-  byId('wifi-ssid').value = '';
-  byId('network-verified').checked = false;
-  byId('target-ip').value = '';
-  byId('target-prefix').value = '24';
-  byId('subnet-ack').checked = false;
+  byId('load-esphome').disabled = busy() || !imageSafetySupported() || !file;
+  setText(byId('image-selection'), file ? 'Not loaded yet: ' + file.name + '. Press Load.'
+    : imageLoadUnconfirmed ? 'The last load did not go through. Choose the file and load it again.' : '');
+  byId('restore').disabled = !canInstall('stock');
+  renderSubnet();
+  setText(byId('operation'), status?.operation || '');
+  const events = (Array.isArray(status?.events) ? status.events : []).slice().reverse();
+  setChildren(byId('events'), JSON.stringify(events), () => events.length ? events.map(e => h('li', {},
+    h('time', {textContent: e.time == null ? '' : String(e.time)}), h('span', {textContent: e.message || ''})))
+    : [h('li', {textContent: 'Nothing yet.'})]);
 }
 function ipv4Number(value) {
   const parts = value.split('.');
@@ -218,101 +784,178 @@ function ipv4Number(value) {
 function renderSubnet() {
   const targetText = byId('target-ip').value.trim();
   const prefixText = byId('target-prefix').value;
-  const context = JSON.stringify([selected, targetText, prefixText, status?.advertise, status?.port]);
-  if (context !== subnetContext) {
-    subnetContext = context;
-    byId('subnet-ack').checked = false;
-  }
   const target = ipv4Number(targetText);
-  const host = ipv4Number(typeof status?.advertise === 'string' ? status.advertise : '');
+  const server = ipv4Number(typeof status?.advertise === 'string' ? status.advertise : '');
   const prefix = /^\d+$/.test(prefixText) ? Number(prefixText) : NaN;
   differentSubnet = false;
-  let message = 'Target subnet: unknown — enter the target IPv4 from an independent check. No subnet comparison is available.';
-  if (targetText && target === null) message = 'Target subnet: unknown — enter a valid target IPv4 address.';
-  else if (!Number.isInteger(prefix) || prefix < 0 || prefix > 32) message = 'Target subnet: unknown — comparison prefix must be an integer from 0 to 32.';
-  else if (target !== null && host !== null) {
-    const blockSize = 2 ** (32 - prefix);
-    differentSubnet = Math.floor(target / blockSize) !== Math.floor(host / blockSize);
+  let message = 'Enter the Hatch\'s address to compare it with this computer\'s.';
+  if (targetText && target === null) message = 'Not an IPv4 address.';
+  else if (!Number.isInteger(prefix) || prefix < 0 || prefix > 32) message = 'The prefix length is a number from 0 to 32.';
+  else if (target !== null && server !== null) {
+    const block = 2 ** (32 - prefix);
+    differentSubnet = Math.floor(target / block) !== Math.floor(server / block);
     message = differentSubnet
-      ? 'Warning: target and firmware host are on different subnets under your /' + prefix + ' assumption. Routing and firewall access are needed. You may acknowledge this warning and continue.'
-      : 'Target and firmware host share a subnet under your /' + prefix + ' assumption. This does NOT prove reachability.';
-  } else if (target !== null) message = 'Target subnet: unknown — server IPv4 is unavailable.';
-  byId('subnet-status').textContent = message;
-  byId('subnet-ack-label').hidden = !differentSubnet;
-}
-function renderWifi() {
-  const wifi = status?.wifi?.address === selected && selected ? status.wifi : null;
-  const select = byId('wifi-networks');
-  const previous = select.value;
-  select.replaceChildren(new Option('Choose a scanned SSID, or enter one below', ''));
-  for (const network of (Array.isArray(wifi?.networks) ? wifi.networks : [])) {
-    const ssid = typeof network === 'string' ? network : network.ssid;
-    if (typeof ssid === 'string' && ssid) select.append(new Option(ssid, ssid));
+      ? 'Different subnets (/' + prefix + '): the Hatch needs a route and a firewall opening to ' + status.advertise + '.'
+      : 'Same subnet as ' + status.advertise + ' (/' + prefix + ').';
   }
-  select.value = previous;
-  select.disabled = pending || !online || Boolean(status?.busy) || select.options.length < 2;
-  byId('wifi-accepted').textContent = wifi?.credentials_accepted === true
-    ? 'Credentials: accepted by stock commands. Wi-Fi connection is NOT verified.'
-    : 'Credentials: no command acceptance confirmed for this target.';
-  const reason = typeof wifi?.reason === 'string' ? ' · Reason: ' + wifi.reason : '';
-  const reasonCode = Number.isInteger(wifi?.reasonCode) ? ' · Reason code: ' + wifi.reasonCode : '';
-  byId('wifi-status').textContent = 'Device Wi-Fi report: ' + (typeof wifi?.status === 'string' ? wifi.status : 'none') + reason + reasonCode + '. This is not an independent LAN reachability check.';
+  setText(byId('subnet-status'), message);
 }
-byId('wifi-networks').addEventListener('change', () => {
-  if (byId('wifi-networks').value) byId('wifi-ssid').value = byId('wifi-networks').value;
-});
-byId('network-verified').addEventListener('change', updateControls);
-byId('update-protocol').addEventListener('change', updateControls);
-for (const id of ['target-ip', 'target-prefix']) byId(id).addEventListener('input', () => { byId('subnet-ack').checked = false; updateControls(); });
-byId('wifi-scan').addEventListener('click', () => {
-  const device = status?.devices?.find(d => d.address === selected);
-  if (!device?.wsup_service || pending || !online || status.busy) return;
-  if (window.confirm('Scan Wi-Fi networks using ' + (device.name || 'Unnamed device') + ' (' + device.address + ')? No credentials or firmware will be sent.')) {
-    post('/api/wifi_scan', {address:device.address, confirm:true});
+function updateControls() {
+  renderSteps();
+  renderStart();
+  renderFind();
+  renderBlock();
+  renderWifi();
+  renderInstall();
+  renderSetup();
+  renderAdvanced();
+  const error = requestError || (step === INSTALL && install()?.outcome ? '' : step === FIND && findStage(status, lastAction) ? '' : status?.error);
+  byId('error').hidden = !error;
+  setText(byId('error'), error || '');
+}
+function render() {
+  if (!devices().some(d => d.address === selected)) selected = '';
+  // A page opened while an install runs follows it.
+  if (status?.install && status.busy && status.install.outcome == null && !selected && devices().some(d => d.address === status.install.address)) {
+    selected = status.install.address; step = INSTALL;
   }
-});
+  updateControls();
+}
+
+// ---------- actions ----------
+function go(n) {
+  step = Math.max(1, Math.min(STEPS.length, n));
+  requestError = '';
+  updateControls();
+  try { window.scrollTo?.({top: 0, behavior: 'smooth'}); } catch (_) {}
+}
+async function refresh() {
+  try {
+    const response = await fetch('/api/status', {cache: 'no-store'});
+    if (!response.ok) throw new Error('HTTP ' + response.status);
+    status = await response.json(); online = true;
+    setText(byId('connection'), 'Flasher running');
+    byId('connection').dataset.online = 'true';
+    render();
+    lookForHatch();
+    if (!checksAsked && status?.checks) { checksAsked = true; runChecks(); }
+  } catch (error) {
+    online = false;
+    setText(byId('connection'), 'Flasher not running');
+    byId('connection').dataset.online = 'false';
+    updateControls();
+  }
+}
+let checksAsked = false;
+async function runChecks() {
+  if (!online || !status?.checks || status.checks.running) return;
+  try {
+    await fetch('/api/checks', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: '{}'});
+    await refresh();
+  } catch (_) {}
+}
+async function post(path, payload) {
+  if (pending || !online || status?.busy) return;
+  pending = true; requestError = ''; lastAction = path; updateControls();
+  try {
+    const response = await fetch(path, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(payload)});
+    if (!response.ok) {
+      const detail = path === '/api/wifi_configure' ? '' : await response.text();
+      let text = detail;
+      try { text = JSON.parse(detail).error || detail; } catch (_) {}
+      throw new Error(text || 'HTTP ' + response.status);
+    }
+    await refresh();
+  } catch (error) {
+    requestError = path === '/api/wifi_configure' ? 'Sending the Wi-Fi details did not work. Check the Hatch is still in pairing mode and try again.' : error.message || 'That did not work.';
+  } finally { pending = false; updateControls(); }
+}
+function selectDevice(address) {
+  selected = address;
+  byId('update-protocol').value = 'auto';
+  byId('wifi-password').value = '';
+  byId('wifi-ssid').value = '';
+  byId('target-ip').value = '';
+  byId('target-prefix').value = '24';
+  blockChoice = '';
+  installStarted = 0;
+  updateControls();
+  const d = device();
+  // Selecting a Hatch reads its model and firmware at once (read only).
+  found = null;
+  if (d?.wsup_service && !info()) return post('/api/probe', {address, confirm: true});
+}
+async function loadEsphomeImage() {
+  const file = byId('esphome-file').files[0];
+  if (!file || pending || !online || status?.busy || !imageSafetySupported()) return;
+  imageLoadUnconfirmed = true;
+  pending = true; requestError = ''; updateControls();
+  try {
+    if (!file.size || file.size > MAX_IMAGE_BYTES) throw new Error('Choose an app image (.ota.bin) under 3 MB: a firmware slot on a Hatch holds no more.');
+    const body = await file.arrayBuffer();
+    const response = await fetch('/api/image/esphome', {method: 'POST', headers: {'Content-Type': 'application/octet-stream', 'X-Image-Filename': encodeURIComponent(file.name)}, body});
+    if (!response.ok) {
+      const detail = await response.text();
+      throw new Error('Image load failed (HTTP ' + response.status + ')' + (detail ? ': ' + detail : '.'));
+    }
+    const loaded = await response.json();
+    if (loaded.firmware_image_safety !== 1 || !loaded.images?.esphome?.sha256 || loaded.images.esphome.filename !== file.name || loaded.images.esphome.bytes !== file.size)
+      throw new Error('The flasher did not confirm this file. Start it again and load the file again.');
+    status = loaded;
+    byId('esphome-file').value = '';
+    imageLoadUnconfirmed = false;
+    render();
+  } catch (error) { requestError = error.message || 'Image load failed.'; }
+  finally { pending = false; updateControls(); }
+}
+function confirmFlash(image) {
+  if (!canInstall(image)) return;
+  const d = device(), i = info(), chosen = route();
+  if (differentSubnet && !window.confirm('The Hatch\'s address you entered under Advanced is on another subnet than ' + status.advertise + '. Install anyway?')) return;
+  const file = loadedImageText(status.images[image]);
+  const question = image === 'stock'
+    ? 'Put the stock image back on ' + (d.name || 'Unnamed') + ' (' + d.address + ')?\n\nRoute: ' + routeLabel(chosen) + '\nFile: ' + file
+    : 'Install the firmware on ' + (d.name || 'Unnamed') + ' (' + d.address + ')?\n\nIt replaces Hatch\'s own firmware.\nRoute: ' + routeLabel(chosen)
+      + (override() !== 'auto' ? ' (set by hand)' : '') + '\nFile: ' + file
+      + (i?.verdict === 'untested' ? '\n\nNo install has been run on stock ' + i.firmware + ' yet.' : '');
+  if (!window.confirm(question)) return;
+  const payload = {address: d.address, image, image_sha256: status.images[image].sha256, confirm: true};
+  if (override() !== 'auto' || i?.verdict !== 'ready') payload.protocol = chosen;
+  installStarted = Date.now();
+  if (image === 'stock') go(INSTALL);
+  return post('/api/flash', payload);
+}
+
+byId('back').addEventListener('click', () => go(step - 1));
+byId('next').addEventListener('click', () => { if (canLeave(step)) go(step + 1); });
+byId('again').addEventListener('click', () => { selected = ''; blockChoice = ''; installStarted = 0; listKey = ''; found = null; go(FIND); });
+byId('scan').addEventListener('click', () => post('/api/scan', {}));
+byId('check-again').addEventListener('click', runChecks);
+byId('probe').addEventListener('click', () => { const d = device(); if (d) post('/api/probe', {address: d.address, confirm: true}); });
+for (const button of document.querySelectorAll('[data-copy]'))
+  button.addEventListener('click', () => copyText(byId(button.dataset.copy).textContent, button));
+byId('block-done').addEventListener('change', () => { blockChoice = byId('block-done').checked ? 'done' : ''; updateControls(); });
+byId('wifi-networks').addEventListener('change', () => { if (byId('wifi-networks').value) byId('wifi-ssid').value = byId('wifi-networks').value; });
+byId('wifi-scan').addEventListener('click', () => { const d = device(); if (d?.wsup_service) post('/api/wifi_scan', {address: d.address, confirm: true}); });
 byId('wifi-form').addEventListener('submit', event => {
   event.preventDefault();
-  const device = status?.devices?.find(d => d.address === selected);
-  if (!device?.wsup_service || pending || !online || status.busy) return;
+  const d = device();
+  if (!d?.wsup_service || busy()) return;
   const ssid = byId('wifi-ssid').value;
-  if (!window.confirm('Configure Wi-Fi on ' + (device.name || 'Unnamed device') + ' (' + device.address + ') for SSID “' + ssid + '”? This changes stored Wi-Fi credentials. No firmware will be sent.')) return;
-  byId('network-verified').checked = false;
-  const payload = {address:device.address, confirm:true, ssid, password:byId('wifi-password').value};
+  if (!window.confirm('Send the Wi-Fi name and password for “' + ssid + '” to ' + (d.name || 'Unnamed') + '?')) return;
+  const payload = {address: d.address, confirm: true, ssid, password: byId('wifi-password').value};
   byId('wifi-password').value = '';
   post('/api/wifi_configure', payload);
 });
 window.addEventListener('pagehide', () => { byId('wifi-password').value = ''; });
-byId('scan').addEventListener('click', () => post('/api/scan', {}));
-byId('probe').addEventListener('click', () => {
-  const device = status?.devices?.find(d => d.address === selected);
-  if (!device || pending || !online || status.busy) return;
-  if (window.confirm('Probe version and protocol on ' + (device.name || 'Unnamed device') + ' (' + device.address + ')? This is read-only. No settings, credentials, or firmware will be written.')) {
-    post('/api/probe', {address:device.address, confirm:true});
-  }
-});
-function confirmFlash(image) {
-  if (!imageSafetySupported() || (image === 'esphome' && !esphomeSelectionReady())) return;
-  const device = status?.devices?.find(d => d.address === selected);
-  if (!device?.wsup_service || !canFlashSelected() || !status?.images?.[image] || !byId('network-verified').checked || status.busy || pending || !online) return;
-  renderSubnet();
-  if (differentSubnet && !byId('subnet-ack').checked) {
-    if (!window.confirm('Different-subnet warning: under your configured prefix, the target and firmware host differ. Have you independently checked routing and firewall access, and want to proceed anyway?')) return;
-    byId('subnet-ack').checked = true;
-  }
-  const action = image === 'stock' ? 'Restore stock firmware' : 'Install ESPHome';
-  const warning = image === 'stock'
-    ? 'This restore works only while the device is running supported stock firmware. If ESPHome is installed, use ESPHome OTA instead.'
-    : 'This replaces the current firmware. After ESPHome is installed, use ESPHome OTA; this stock BLE tool cannot restore it.';
-  if (window.confirm(action + ' on ' + (device.name || 'Unnamed device') + ' (' + device.address + ')?\n\nChosen protocol: ' + protocolLabel(chosenProtocol()) + (byId('update-protocol').value === 'auto' ? ' (auto)' : ' (manual override)') + '\n\n' + loadedImageText(status.images[image]) + '\n\n' + warning + '\n\nHTTP transfer completion does not prove a successful flash or boot. Continue?')) {
-    const payload = {address:device.address, image, image_sha256:status.images[image].sha256, confirm:true};
-    if (byId('update-protocol').value !== 'auto') payload.protocol = chosenProtocol();
-    post('/api/flash', payload);
-  }
-}
+byId('esphome-file').addEventListener('change', () => { imageLoadUnconfirmed = true; updateControls(); });
+byId('load-esphome').addEventListener('click', loadEsphomeImage);
+byId('update-protocol').addEventListener('change', updateControls);
+for (const id of ['target-ip', 'target-prefix']) byId(id).addEventListener('input', updateControls);
 byId('flash').addEventListener('click', () => confirmFlash('esphome'));
 byId('restore').addEventListener('click', () => confirmFlash('stock'));
 async function poll() { await refresh(); setTimeout(poll, 1500); }
+updateControls();
 poll();
 </script>
 </body>

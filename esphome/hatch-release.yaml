@@ -1,0 +1,312 @@
+# The image for other people: one build for every Hatch Rest+ (HBRESTPLUS2) and Rest (HBREST2), 2nd gen, with nothing
+# of the builder's inside it (no Wi-Fi, no keys, no passwords), and everything a household needs on the Hatch itself.
+# It is hatch-plus-example.yaml and the web page package; what makes one image safe to hand to anyone:
+#
+#   - Home Assistant's key: none. Each Hatch is given its own when Home Assistant first adds it (ESPHome's
+#     provisioning: "encryption:" with no key), whenever that is.
+#   - Updates: with that key, or with the unit's own update password, which it makes at its first start and shows
+#     to Home Assistant and, once a page password is set, on its page after sign-in. Nobody else is told it.
+#   - The set-up Wi-Fi: no password. A Hatch that has no home Wi-Fi is set up over it. One that has a home Wi-Fi
+#     (it opens the same network when it cannot find its own) shows what is on and takes nothing there until its
+#     bottom button has been pressed twice, and its updates, starting over, its page password and recordings not
+#     even then (components/hatch_web/access.h).
+#   - The page: no sign-in, unless its people choose a password in its Settings (they can take it off again).
+#   - What the original firmware kept stays where it is, so the way back to it stays open. Starting over (below)
+#     forgets its Wi-Fi name and password too, and keeps only the unit's own certificate.
+#   - Starting over: hold the power button and the bottom button (the two arrows) together until the clock shows
+#     rSt and a second or so more, about six seconds in all: everything kept on the Hatch is forgotten (not the
+#     sounds on its card). A Rest has no power button: there the bottom button alone, held ten seconds.
+#   - Travel mode (a Rest+ only): hold the bottom button (the two arrows) three to six seconds and let go (not in the
+#     first three minutes after a start: that hold is how the original firmware was put in pairing mode). The clock shows
+#     trvL: the Wi-Fi is off and the set-up Wi-Fi stays closed, and the Hatch goes on working from its buttons, its
+#     touch ring and its schedules. One short press of the bottom button then opens its own Wi-Fi for five minutes
+#     (the clock shows PAGE): the page is there as at home. The same hold again, the page, or (on its base or a
+#     cable) seeing the home Wi-Fi again ends it: the clock shows hoME. See components/hatch_web/travel.h.
+#
+# Setting up a Hatch with this image:
+#   1. Plug it in. It opens a Wi-Fi of its own (hatch-a1b2c3, no password).
+#   2. Join it with a phone and open http://192.168.4.1/ (two presses of the bottom button scroll that address).
+#   3. One screen: a name and the home Wi-Fi (picked from the networks the Hatch sees). Save: the Hatch restarts
+#      onto the home Wi-Fi and scrolls its new address on the clock. A network it cannot join in a minute is
+#      forgotten again and the set-up Wi-Fi comes back, with the page saying so.
+#   4. Optional: add it to Home Assistant (ESPHome integration); Home Assistant gives it its key then.
+#
+# A builder still needs a secrets.yaml with the keys the shared files name (wifi_ssid, wifi_password, encryption_key:
+# any values): every one of them is replaced here, and none ends up in the image (checked by scripts/scan_image.py).
+substitutions:
+  name: hatch
+  friendly_name: Hatch
+  # What this build calls itself (given at build time: -s release_version 2026.12.05-rc9), and where it looks for a
+  # newer one: a manifest in ESPHome's update format next to the firmware file it names. Only https:// addresses
+  # are asked.
+  release_version: "dev"
+  update_source: "http://hatch-updates.invalid/manifest.json"
+  # Where a Hatch switched to "Early Updates" looks instead: builds go there first, and to update_source once they
+  # have run somewhere for a day.
+  update_source_early: "http://hatch-updates.invalid/manifest-early.json"
+  # Whose updates this build installs: the publisher's public key (ECDSA P-256, 130 hex digits from
+  # scripts/sign_manifest.py --public-hex), or two with a comma between them: the one in use and a spare. A Hatch
+  # then installs only what a manifest signed with one of the private keys names, wherever the manifest is fetched
+  # from (components/hatch_update). A build is refused without one, unless it says so itself:
+  update_public_key: ""
+  # "true" for a build of one's own with no key: updates are then installed unchecked, as ESPHome does, and the
+  # page says so ("Updates are not signature-checked").
+  update_unsigned: "false"
+  # The hour of the night at which "Automatic Updates" looks and installs.
+  auto_update_hour: "2"
+  # For trying the safety nets out on a spare Hatch only: a build that never counts as proven, and one that falls
+  # over a few seconds into every start.
+  fallback_never_good: "false"
+  crash_at_start: "false"
+packages:
+  hatch: !include hatch-plus-example.yaml
+  web: !include hatch-plus-web.yaml
+esphome:
+  project:
+    name: "hatch.rest-esphome"
+    version: "${release_version}"
+  on_boot:
+  - priority: 200
+    then:
+    - lambda: |-
+        id(apply_update_address).execute();
+        // (The words "hatch-test-build" mark the image: scripts/sign_manifest.py does not sign one with the release key.)
+        if (${crash_at_start}) { ESP_LOGE("test", "hatch-test-build: falling over on purpose"); delay(3000); abort(); }
+# A newer firmware that does not prove itself (a few minutes running with its network up) is left again for the one
+# before it: see components/hatch_fallback. Safe mode stays behind that as the second net.
+external_components:
+- source:
+    type: local
+    path: components
+  components:
+  - hatch_fallback
+  - hatch_update
+hatch_fallback:
+  id: firmware_fallback
+  never_good: ${fallback_never_good}
+text_sensor:
+- platform: template
+  name: Firmware Trial
+  icon: mdi:shield-check
+  entity_category: diagnostic
+  update_interval: 60s
+  lambda: return id(firmware_fallback).text();
+# Updates the Hatch fetches by itself when asked (its page: Settings, Firmware; Home Assistant: the Firmware update
+# entity). It looks twice a day, and soon after every start, and installs nothing by itself.
+# The Firmware entity is the whole updater and the only way to an install: it reads the manifest, checks that the
+# publisher signed it before it believes anything in it, and checks the image against that before the Hatch starts
+# from it (components/hatch_update).
+http_request:
+  verify_ssl: true
+  # How long a connection, its encryption or one read may wait on the network before it counts as no answer. Over
+  # a weak link a secure connection takes several seconds; a read that waits this long is not a failure of the
+  # download (that is 30 s without any data: hatch_update/updater.h).
+  timeout: 10s
+update:
+- platform: hatch_update
+  id: firmware_update
+  name: Firmware
+  update_interval: 12h
+  public_key: "${update_public_key}"
+  unsigned: ${update_unsigned}
+# "Automatic Updates" (off unless switched on: the page's Settings, or Home Assistant): the Hatch looks at 2:00 at
+# night and installs a newer firmware if there is one. The restart takes about half a minute; what was playing comes
+# back by itself afterwards.
+switch:
+# Builds reach a Hatch with this on first.
+- platform: template
+  id: early_updates
+  name: Early Updates
+  icon: mdi:test-tube
+  entity_category: config
+  optimistic: true
+  restore_mode: RESTORE_DEFAULT_OFF
+  on_turn_on:
+  - script.execute: apply_update_address
+  on_turn_off:
+  - script.execute: apply_update_address
+# Travel mode (see the top): on from Home Assistant it takes the Hatch off the Wi-Fi, so Home Assistant cannot switch
+# it off again; the bottom button held three seconds does, or the page on the Hatch's own Wi-Fi. A Hatch Rest has no
+# travel mode: there the switch stays off.
+- platform: template
+  id: travel_mode
+  name: Travel Mode
+  icon: mdi:bag-suitcase
+  entity_category: config
+  restore_mode: DISABLED
+  lambda: return id(hatch_web_page).travel();
+  turn_on_action:
+  - lambda: id(hatch_web_page).set_travel(true);
+  turn_off_action:
+  - lambda: id(hatch_web_page).set_travel(false);
+- platform: template
+  id: auto_update
+  name: Automatic Updates
+  icon: mdi:update
+  entity_category: config
+  optimistic: true
+  restore_mode: RESTORE_DEFAULT_OFF
+# Where this Hatch looks for a newer firmware, if not where its firmware says: a manifest's address, set on the page
+# (Settings, Firmware) or in Home Assistant. For the day the built-in address stops working. Empty: the built-in one.
+text:
+- platform: template
+  id: update_address
+  name: Update Address
+  icon: mdi:link-variant
+  entity_category: config
+  mode: text
+  optimistic: true
+  restore_value: true
+  max_length: 200
+  initial_value: ""
+  on_value:
+  - script.execute: apply_update_address
+script:
+- id: apply_update_address
+  then:
+  - lambda: |-
+      std::string custom = id(update_address).state;
+      // Only a secure address is looked at, wherever the text was set. (What is fetched from it is installed only
+      // if the publisher signed it: an address of one's own must serve the publisher's manifests.)
+      if (!hatch_web::access::update_address_ok(custom)) custom.clear();
+      // At the firmware's own addresses an update must be signed for the channel read there; an address set by
+      // hand may serve either.
+      if (!custom.empty()) id(firmware_update).set_source_url(custom, "");
+      else if (id(early_updates).state) id(firmware_update).set_source_url("${update_source_early}", "early");
+      else id(firmware_update).set_source_url("${update_source}", "stable");
+hatch_web:
+  travel_mode:
+    hatch_plus_power_id: plus_power_diagnostics
+    button_id: btn_bottom
+  update_id: firmware_update
+  auto_update_id: auto_update
+  early_update_id: early_updates
+  update_address_id: update_address
+  optional_password: true
+  voice_prompts: true
+  starter_ring: true
+  forget_stock_data: true
+  setup_ap: true
+  setup_ap_password: fixed
+  generated_ota_password: esphome_ota
+api:
+  encryption:
+    key: !remove
+  actions:
+  # The same as the two-button hold, for whoever looks after the Hatch from Home Assistant.
+  - action: start_over
+    variables: {}
+    then:
+    - lambda: id(hatch_web_page).start_over();
+# Updates: with Home Assistant's key (once it has given one), or with this unit's own password, which it makes at
+# its first start (told to Home Assistant, and on the page to whoever signed in with a page password); the
+# placeholder below is replaced then and is no secret.
+ota:
+- id: !extend esphome_ota
+  encryption: !remove
+  password: hatch-update-placeholder
+# (ESPHome's own install from a web address: only a build without an update key uses it.)
+- platform: http_request
+  id: http_ota
+# Home Assistant may give a new Hatch its key at any time until it has one: the window never ends. When it ends,
+# ESPHome closes the set-up Wi-Fi with it and does not open it again until the next start, so a Hatch that was never
+# added to Home Assistant and then lost its Wi-Fi would have no way in. There is no "never" to write here; this is
+# the longest time the setting holds, and ESPHome compares it with a count of milliseconds that cannot get past it.
+provisioning:
+  timeout: 4294967295ms
+wifi:
+  # No home network in the image: the Hatch opens its set-up Wi-Fi at once and stays on it, without searching, until
+  # someone gives it one on its page. (Naming a network that does not exist instead would keep the Hatch searching
+  # for it, and every search drops whoever is on the set-up Wi-Fi after a few seconds.)
+  ssid: !remove
+  password: !remove
+  ap:
+    # The set-up Wi-Fi has no password: join it and the page is there. What that lets anyone nearby do is set up a
+    # Hatch that has no home Wi-Fi. A Hatch that has one opens this network too when it cannot find its own (after
+    # ap_timeout); there the page shows what is on and takes requests only after two presses of the bottom button,
+    # and never the firmware's updates, starting over, a page password or a recording. A page password, where one
+    # is set, is asked for here as well. (A password per unit, scrolled on the clock, is hard to read and one more
+    # thing to go wrong: set-up has to be easy.)
+    password: ""
+    ap_timeout: 15s
+time:
+# Chicago's time until something says another: the timezone its people choose on the page (Settings, Timezone), else
+# the one Home Assistant reports, else the one of the phone it was set up from (components/hatch_web/zone_book.h).
+- id: !extend ha_time
+  timezone: America/Chicago
+- id: !extend sntp_time
+  timezone: America/Chicago
+media_source:
+- id: !extend sd_cache_source
+  voice_prompts: true
+light:
+# In travel mode the Wi-Fi light underneath is yellow: neither joined nor looking.
+- id: !extend wifi_indicator
+  away_id: travel_away
+binary_sensor:
+- platform: template
+  id: travel_away
+  internal: true
+  lambda: return id(hatch_web_page).travel() || id(hatch_web_page).radio_taken();
+- id: !extend btn_bottom
+  on_multi_click:
+  - timing:
+    - ON for at most 1s
+    - OFF for at most 0.6s
+    - ON for at most 1s
+    - OFF for at least 0.2s
+    then:
+    - lambda: id(hatch_web_page).open_setup();
+# Starting over (see the top): the power chip reports its button held past five seconds (the clock shows rSt); with the
+# bottom button held as well for 1.2 seconds more, everything kept on the Hatch is erased and it restarts as new.
+# (The bottom button alone, held three to six seconds and let go, is travel mode: hatch_web tells the two apart by the
+# power button, and by acting only when the button is let go.)
+interval:
+- interval: 30s
+  then:
+  - lambda: |-
+      // (In travel mode there is no network to look on.)
+      if (!id(auto_update).state || !id(hatch_controller).clock_set() || id(hatch_web_page).travel() || id(hatch_web_page).radio_taken()) return;
+      id(hatch_controller).settle_clock();   // the timezone in use, before the hour is read
+      auto now = id(ha_time).now();
+      if (!now.is_valid()) now = id(sntp_time).now();
+      if (!now.is_valid() || now.hour != ${auto_update_hour}) return;
+      // One look, then one install of what it shows. By itself the Hatch only moves forward, never to a firmware it
+      // has gone back from, and never while the one it runs is still on trial (components/hatch_fallback/trial.h:
+      // install_by_itself); a download that did not match is tried again later in the hour (install_rules.h).
+      id(firmware_update).night(now.day_of_year, now.minute);
+- interval: 250ms
+  then:
+  - lambda: |-
+      // In travel mode a firmware on trial waits: it is neither proven nor given up on without its network.
+      id(firmware_fallback).set_network_held(id(hatch_web_page).travel() || id(hatch_web_page).radio_taken());
+      // A firmware on trial is proven only once something has reached it: its page answering is one way.
+      if (id(hatch_web_page).page_answered()) id(firmware_fallback).note_page_answered();
+      // Nothing is installed from the page over a firmware that has not proven itself yet.
+      id(hatch_web_page).set_update_on_trial(!id(firmware_fallback).proven());
+      // Whether updates are signature-checked, and why the last one was refused: for the page and "Recent".
+      id(hatch_web_page).set_update_check(id(firmware_update).checked(), id(firmware_update).refused());
+      // What is offered is older than what runs: the page offers it as a way back, under a button of its own.
+      id(hatch_web_page).set_update_older(id(firmware_update).offered_older());
+      if (const std::string refused = id(firmware_update).take_note(); !refused.empty())
+        id(hatch_controller).note("the Hatch", refused.c_str());
+      // A Hatch Rest has no power button: there the two-arrows button alone, held ten seconds, starts over.
+      if (id(plus_power_diagnostics).rest_board()) {
+        static uint32_t down = 0;
+        if (!id(btn_bottom).state) { down = 0; return; }
+        if (down == 0) down = millis() | 1u;
+        if (millis() - down >= 10000) { down = 0; id(hatch_web_page).start_over(); }
+        return;
+      }
+      static uint32_t since = 0;
+      const uint32_t now = millis(), held = id(plus_power_diagnostics).long_power_hold_at();
+      const bool both = id(btn_bottom).state && held != 0 && now - held < 1500;
+      if (!both) { since = 0; return; }
+      if (since == 0) since = now | 1u;
+      if (now - since < 1200) return;
+      since = 0;
+      id(hatch_web_page).start_over();
+# Shaking does nothing for now: the setting stays at "Off" (the motion sensor is then not read for it) and is not shown.
+select:
+- id: !extend shake_action
+  internal: true

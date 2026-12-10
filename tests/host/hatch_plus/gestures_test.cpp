@@ -41,23 +41,39 @@ int main() {
     assert(r.light.calls==1 && !r.light.remote_values.on);
     r.advance(1000); assert(r.events.size()==1);
   }
-  // Multi-clicks do not select/play/capture a favorite, even on the touch/bottom paths.
+  // Stepping (next/previous) acts on every release, with no wait for a possible second tap: quick taps walk
+  // through the favourites one by one, each reported as a tap, never as a double or triple. Nothing is written to
+  // flash at tap time; the selection is saved once, a couple of seconds after the last tap.
   preferences=Preferences{};
   Rig native;
   assert(native.controller.configure_favorite(0,"",false));
   assert(native.controller.configure_favorite(1,"",false));
+  assert(native.controller.configure_favorite(2,"",false));
   assert(native.controller.capture(0));
   native.controller.add_button("touch","next","stop");
   native.controller.add_button("bottom","previous","save");
   const int writes=preferences.saves;
-  for (auto name : {"touch","bottom"}) {
-    for (int count : {2,3}) {
-      for (int i=0;i<count;++i) { if (i) native.advance(100); native.click(name); }
-      native.advance(350);
-      assert(native.controller.current_favorite()==0 && preferences.saves==writes);
-      assert(native.player.queue.empty() && native.light.calls==0);
-    }
-  }
+  native.click("touch"); // no loop() needed: the tap acts as the finger lifts
+  assert(native.controller.current_favorite()==1 && native.events.back()=="touch:tap" && native.light.calls==1);
+  native.advance(100); native.click("touch"); assert(native.controller.current_favorite()==2);
+  native.advance(100); native.click("touch"); assert(native.controller.current_favorite()==0);
+  native.advance(100); native.click("bottom"); assert(native.controller.current_favorite()==2);
+  native.advance(100); native.click("bottom"); native.advance(100); native.click("bottom");
+  assert(native.controller.current_favorite()==0 && native.light.calls==6);
+  assert(native.events==std::vector<std::string>({"touch:tap","touch:tap","touch:tap","bottom:tap","bottom:tap","bottom:tap"}));
+  assert(preferences.saves==writes);
+  for (int i=0;i<40;++i) { native.advance(100); if (!native.player.queue.empty()) native.player.tick(); }
+  assert(preferences.saves==writes);   // back at the favourite that is stored as the selected one: nothing to write
+  native.advance(100); native.click("touch"); assert(native.controller.current_favorite()==1 && preferences.saves==writes);
+  for (int i=0;i<40;++i) { native.advance(100); if (!native.player.queue.empty()) native.player.tick(); }
+  assert(preferences.saves==writes+1);
+  { Rig rebooted; assert(rebooted.controller.current_favorite()==1); }
+  native.advance(100); native.click("bottom"); assert(native.controller.current_favorite()==0);
+  for (int i=0;i<40;++i) { native.advance(100); if (!native.player.queue.empty()) native.player.tick(); }
+  assert(preferences.saves==writes+2);
+  { Rig rebooted; assert(rebooted.controller.current_favorite()==0); }
+  // A hold on the ring is still a hold: it stops, and does not step.
+  native.click("touch",800); assert(native.events.back()=="touch:hold" && native.controller.current_favorite()==0);
   // Boundary is exclusive: a new press exactly at the timeout starts a new sequence,
   // even if no loop ran while idle. Repeated edges do not reset either timer.
   Rig boundary; boundary.controller.add_button("touch","toggle_light","stop");

@@ -1,5 +1,6 @@
 #include "hatch_status_led.h"
 
+#include <driver/gpio.h>
 #include <driver/ledc.h>
 
 #include "esphome/core/log.h"
@@ -21,6 +22,7 @@ static const char *const NAMES[4] = {"off", "green", "red", "amber"};
 
 void HatchStatusLed::loop() {
   // Configure once, on the first loop, after every component's setup().
+  if (!this->wanted_) { this->disable_loop(); return; }
   this->tried_ = true;
   this->ok_ = this->init_();
   if (this->ok_) {
@@ -45,6 +47,9 @@ bool HatchStatusLed::init_() {
   timer.clk_cfg = LEDC_AUTO_CLK;
   esp_err_t err = ledc_timer_config(&timer);
   for (int ch = 0; ch < 3 && err == ESP_OK; ch++) {
+    // In the shared image an I2C bus is set up on two of these pins (it is the power chip's on a Rest+) and leaves
+    // them open-drain; ledc_channel_config does not undo that, and an open-drain pin cannot light these LEDs.
+    gpio_set_direction(static_cast<gpio_num_t>(PINS[ch]), GPIO_MODE_OUTPUT);
     ledc_channel_config_t conf{};
     conf.gpio_num = PINS[ch];
     conf.speed_mode = MODE;

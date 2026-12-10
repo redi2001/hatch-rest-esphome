@@ -26,7 +26,7 @@ def indicator_binary(tmp_path_factory):
     return exe
 
 
-@pytest.mark.parametrize("scenario", ["battery", "wifi", "manual", "blinking", "explicit_off", "local_status", "retry", "boot"])
+@pytest.mark.parametrize("scenario", ["battery", "wifi", "manual", "blinking", "explicit_off", "local_status", "retry", "boot", "upright"])
 def test_indicator(indicator_binary, scenario):
     subprocess.run([str(indicator_binary), scenario], check=True)
 
@@ -53,7 +53,7 @@ def indicator_config(indicator="wifi", **options):
 def test_schema_default_automatic(indicator_schema, indicator):
     options = {"hatch_plus_id": "controller"} if indicator == "lock" else {}
     result = indicator_schema.CONFIG_SCHEMA(indicator_config(indicator, **options))
-    assert result["initial_state"]["effect"] == "Automatic"
+    assert result["start_effect"] == "Automatic"
     assert result["restore_mode"] == "ALWAYS_ON"
     assert result["default_transition_length"].total_milliseconds == 0
     assert result["gamma_correct"] == 1
@@ -70,11 +70,21 @@ def test_schema_lock_requires_controller(indicator_schema):
 def test_schema_manual_initial_state_with_effect(indicator_schema):
     result = indicator_schema.CONFIG_SCHEMA(indicator_config(
         initial_state={"effect": "None", "state": False, "red": 1, "green": 0},
-        effects=[{"pulse": {"name": "Pulse"}}],
     ))
-    assert result["initial_state"]["effect"] == "None"
+    assert result["start_effect"] == "None" and "effect" not in result["initial_state"]
     assert result["initial_state"]["state"] is False
-    assert result["effects"][0]["pulse"]["name"] == "Pulse"
+
+
+def test_schema_own_effects_by_esphome_version(indicator_schema):
+    import esphome.config_validation as cv
+
+    config = indicator_config(effects=[{"pulse": {"name": "Pulse"}}])
+    if indicator_schema._esphome_at_least(2026, 11):
+        # From 2026.11 a light takes its effects as one table: an indicator keeps only its built-in one.
+        with pytest.raises(cv.Invalid, match="only its built-in Automatic effect"):
+            indicator_schema.CONFIG_SCHEMA(config)
+    else:
+        assert indicator_schema.CONFIG_SCHEMA(config)["effects"][0]["pulse"]["name"] == "Pulse"
 
 
 def test_schema_unique_indicator_per_owner(indicator_schema, monkeypatch):

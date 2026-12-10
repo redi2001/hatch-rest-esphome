@@ -29,7 +29,8 @@ struct Rig {
     text.on_control = [&](const std::string &value) { display.underlying = value; };
     controller.setup();
   }
-  void drain() { for(int i=0; i<100 && !player.queue.empty(); ++i) { player.tick(); if(player.stopping)player.finish_stop(); } assert(player.queue.empty()); }
+  // A preset fades in: let time pass until the sound change and the final volume have arrived.
+  void drain() { for(int i=0; i<250; ++i) { clock_ms+=20; if(!player.queue.empty()) { player.tick(); if(player.stopping)player.finish_stop(); } controller.loop(); } assert(player.queue.empty()); }
 };
 int main() {
   preferences = Preferences{};
@@ -48,7 +49,8 @@ int main() {
   assert(restored.controller.apply_preset(9)); restored.drain();
   assert(restored.stock.state=="Rain" && !restored.repeat.state && !restored.player.repeat);
   assert(restored.player.volume==0 && restored.player.uri=="hatch-library:///Rain.wav");
-  assert(!restored.clock.remote_values.on && restored.clock.remote_values.brightness==0.2f);
+  // The clock's light is the Hatch's own setting: a favourite does not put back the one it was saved with.
+  assert(restored.clock.calls==0 && restored.clock.remote_values.brightness==1.0f);
   assert(!restored.show_clock.state && restored.text.state==std::string(128,'t'));
   assert(restored.light.remote_values.on && restored.light.remote_values.brightness==0.6f);
   assert(restored.display.underlying==std::string(128,'t') && restored.display.overlays.back()=="Bedtime");
@@ -88,9 +90,11 @@ int main() {
   assert(!r.controller.store_preset(2,"failed") && r.display.overlays.size()==saved_overlays);
   preferences.save_ok=true; preferences.sync_ok=false;
   assert(!r.controller.store_preset(2,"retry") && r.display.overlays.size()==saved_overlays);
-  assert(!r.controller.apply_preset(2) && r.display.overlays.size()==saved_overlays);
+  // Applying works from memory even while the store cannot be saved, and the save is retried afterwards.
+  assert(r.controller.apply_preset(2) && r.display.overlays.back()=="retry"); r.drain();
+  { Rig unsaved; assert(!unsaved.controller.apply_preset(2)); }
   preferences.sync_ok=true;
-  assert(r.controller.apply_preset(2));
+  assert(r.controller.apply_preset(2)); r.drain();
   Rig retry; assert(retry.controller.apply_preset(2) && retry.display.overlays.back()=="retry");
   // Exact v1 records migrate without touching output or rewriting rollback data.
   preferences=Preferences{};

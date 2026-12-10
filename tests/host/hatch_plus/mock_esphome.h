@@ -7,24 +7,47 @@
 #include <string>
 #include <vector>
 namespace esphome {
+// The millisecond clock: `clock_ms` is what a test sets and moves; the clock the code reads is that plus a base, 0
+// unless the test is built with -DHATCH_TEST_CLOCK_BASE=..., so the same test can run at any uptime (past 2^31 ms,
+// where a signed difference from a stored 0 turns negative, and just before the clock wraps).
+#ifndef HATCH_TEST_CLOCK_BASE
+#define HATCH_TEST_CLOCK_BASE 0u
+#endif
 inline uint32_t clock_ms = 0;
-inline uint32_t millis() { return clock_ms; }
-class Component { public: virtual void setup() {} virtual void loop() {} virtual void dump_config() {} };
+inline constexpr uint32_t clock_base = HATCH_TEST_CLOCK_BASE;
+inline uint32_t millis() { return clock_ms + clock_base; }
+class Component { public: virtual void setup() {} virtual void loop() {} virtual void dump_config() {} virtual void on_shutdown() {} };
 template<typename... Args> class Trigger {
  public:
   std::vector<std::function<void(Args...)>> callbacks;
   void trigger(Args... args) { for (auto &cb : callbacks) cb(args...); }
 };
+// Flash as the device's preferences keep it: a save is handed over and waits; sync() writes what waits, record by
+// record in the order it was handed over (a record handed over again keeps its place), leaves out a record that is
+// on disk with the same bytes, and forgets what waited whether or not it could be written.
 struct Preferences {
   bool save_ok{true}, sync_ok{true}, exists{false};
-  int saves{0}, syncs{0};
-  std::map<uint32_t, std::vector<uint8_t>> pending, disk;
+  int saves{0}, syncs{0}, made{0};
+  int writes{0};            // records a sync really wrote (not those already on disk as they are)
+  int cut_after{-1};        // >= 0: the power goes after so many more records have been written
+  uint32_t fail_key{0};     // a record that cannot be written: the others of that sync are, and sync() says false
+  std::vector<std::pair<uint32_t, std::vector<uint8_t>>> pending;
+  std::map<uint32_t, std::vector<uint8_t>> disk;
   template<typename T> auto make_preference(uint32_t);
   bool sync() {
     ++syncs;
     if (!sync_ok) { pending.clear(); return false; }
-    for (const auto &entry : pending) disk[entry.first] = entry.second;
-    pending.clear(); exists = true; return true;
+    bool ok = true;
+    for (const auto &entry : pending) {
+      if (cut_after == 0) { ok = false; break; }
+      if (fail_key != 0 && entry.first == fail_key) { ok = false; continue; }
+      const auto found = disk.find(entry.first);
+      if (found != disk.end() && found->second == entry.second) continue;
+      disk[entry.first] = entry.second;
+      ++writes;
+      if (cut_after > 0) --cut_after;
+    }
+    pending.clear(); exists = true; return ok;
   }
 };
 inline Preferences preferences;
@@ -41,12 +64,13 @@ class ESPPreferenceObject {
     ++preferences.saves;
     if (!preferences.save_ok) return false;
     const auto *bytes = reinterpret_cast<const uint8_t *>(value);
-    preferences.pending[key_].assign(bytes, bytes + sizeof(T)); return true;
+    for (auto &entry : preferences.pending) if (entry.first == key_) { entry.second.assign(bytes, bytes + sizeof(T)); return true; }
+    preferences.pending.emplace_back(key_, std::vector<uint8_t>(bytes, bytes + sizeof(T))); return true;
   }
  private:
   uint32_t key_;
 };
-template<typename T> auto Preferences::make_preference(uint32_t key) { return ESPPreferenceObject{key}; }
+template<typename T> auto Preferences::make_preference(uint32_t key) { ++made; return ESPPreferenceObject{key}; }
 namespace light {
 enum class ColorMode { RGB_WHITE };
 struct Values {
@@ -74,7 +98,9 @@ class Call {
 };
 class LightState {
  public:
-  Values remote_values, current_values; int calls{0};
+  Values remote_values, current_values; int calls{0}; uint32_t last_transition{0};
+  uint32_t effect_index{0};
+  uint32_t get_current_effect_index() const { return effect_index; }
   void finish_transition() { current_values = remote_values; }
   Call make_call() { return Call(this); }
   Call turn_off() { return make_call().set_state(false); }
@@ -83,6 +109,7 @@ class LightState {
 inline Call::Call(LightState *p) : parent(p), value(p->remote_values) {}
 inline void Call::perform() {
   parent->remote_values = value;
+  parent->last_transition = transition_ms;
   if (transition_ms == 0) parent->current_values = value;
   ++parent->calls;
 }
@@ -90,6 +117,7 @@ inline void Call::perform() {
 namespace media_player {
 enum MediaPlayerCommand { MEDIA_PLAYER_COMMAND_REPEAT_ONE, MEDIA_PLAYER_COMMAND_REPEAT_OFF,
   MEDIA_PLAYER_COMMAND_STOP, MEDIA_PLAYER_COMMAND_VOLUME_UP, MEDIA_PLAYER_COMMAND_VOLUME_DOWN };
+enum MediaPlayerState { MEDIA_PLAYER_STATE_IDLE, MEDIA_PLAYER_STATE_PLAYING };
 struct Request { std::string uri; int command{-1}; };
 class MediaPlayer;
 class Call {
@@ -104,12 +132,17 @@ class Call {
 // Deliberately asynchronous: calls queue requests; only tick() accepts playback.
 class MediaPlayer {
  public:
-  float volume{0.5f}; bool repeat{false}, playing{false}, stopping{false};
+  float volume{0.5f}; bool repeat{false}, playing{false}, stopping{false}, muted{false};
+  bool is_muted() const { return muted; }
+  MediaPlayerState state{MEDIA_PLAYER_STATE_IDLE};
+  std::vector<float> volumes;  // every volume written, in order
   std::string uri; std::vector<Request> queue; int starts{0};
+  std::string broken;  // a sound that cannot be played (a card that failed): asked for, it never starts
   Call make_call() { return Call(this); }
   void tick() {
     if (queue.empty()) return;
     auto r = queue.front();
+    if (!r.uri.empty() && r.uri == broken) { queue.erase(queue.begin()); return; }   // it cannot be played
     if (!r.uri.empty()) {
       if (playing) { stopping=true; return; }
       uri=r.uri; playing=true; ++starts;
@@ -117,11 +150,12 @@ class MediaPlayer {
     else if (r.command == MEDIA_PLAYER_COMMAND_REPEAT_ONE) repeat=true;
     else if (r.command == MEDIA_PLAYER_COMMAND_REPEAT_OFF) repeat=false;
     queue.erase(queue.begin());
+    state = playing ? MEDIA_PLAYER_STATE_PLAYING : MEDIA_PLAYER_STATE_IDLE;
   }
-  void finish_stop() { playing=false; stopping=false; }
+  void finish_stop() { playing=false; stopping=false; state=MEDIA_PLAYER_STATE_IDLE; }
 };
 inline void Call::perform() {
-  if (volume >= 0) parent->volume=volume;
+  if (volume >= 0) { parent->volume=volume; parent->muted=volume<0.001f; parent->volumes.push_back(volume); }
   else if (request.command == MEDIA_PLAYER_COMMAND_VOLUME_UP) parent->volume=std::min(1.0f,parent->volume+0.05f);
   else if (request.command == MEDIA_PLAYER_COMMAND_VOLUME_DOWN) parent->volume=std::max(0.0f,parent->volume-0.05f);
   else parent->queue.push_back(request);
@@ -178,6 +212,22 @@ class Text {
 };
 inline void Call::perform() { parent_->state = value_; if(parent_->on_control)parent_->on_control(value_); }
 }
+// The night light as hatch_plus uses it: which effect plays, as the light's own numbers (the real list is in
+// components/hatch_night_light/effects_math.h; hatch_plus checks at compile time that it numbers them the same).
+namespace hatch_night_light {
+namespace effects {
+enum Kind : uint8_t { NONE = 0, RAINBOW = 1, CANDLE = 2, OCEAN = 3, BREATHING = 4, SOUND = 5, AURORA = 6, SUNSET = 7, TWINKLE = 8 };
+inline constexpr uint8_t KIND_COUNT = 9;
+}
+class HatchNightLight {
+ public:
+  effects::Kind now{effects::NONE};
+  int reads{0}, sets{0};
+  std::function<void(effects::Kind)> on_set;
+  effects::Kind effect() const { ++const_cast<HatchNightLight *>(this)->reads; return now; }
+  void set_effect(effects::Kind kind) { ++sets; if (kind < effects::KIND_COUNT) now = kind; if (on_set) on_set(kind); }
+};
+}
 namespace hatch_display {
 class HatchDisplay {
  public:
@@ -194,3 +244,4 @@ class HatchDisplay {
 }
 #define ESP_LOGCONFIG(tag, ...) ((void)(tag))
 #define ESP_LOGW(tag, ...) ((void)(tag))
+#define ESP_LOGI(tag, ...) ((void)(tag))

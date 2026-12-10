@@ -1,7 +1,7 @@
 # Clock display protocol
 
-The 4-digit 7-segment clock is driven by a **separate display microcontroller**. The firmware also prints its
-version (`factory display fw minor: %s`). The ESP32 talks to it **one way over UART1**.
+The 4-digit 7-segment clock is driven by a **separate display microcontroller**. The ESP32 talks to it **one way
+over UART1**. The firmware also prints its version (`factory display fw minor: %s`).
 
 ## UART setup
 
@@ -30,11 +30,9 @@ Every write is wrapped in `clock_mutex_take` and followed by `uart_wait_tx_done(
 08  S0 S1 S2 S3  M
 ```
 
-- `S0..S3` = `font[ch - 0x20]` for the four characters of the display string. Characters outside `0x20..0xDF`
-  give `0x00`.
+- `S0..S3` = `font[ch - 0x20]` for the four characters ([Font](#font)). Characters outside `0x20..0xDF` give `0x00`.
 - `M` = `misc & 0x07`. **[O, hw]** bit 0 = the centre colon; bits 1–2 light nothing on the Rest 2nd gen.
-
-At boot the firmware sends `08 00 00 00 00 00` (blank).
+- At boot: `08 00 00 00 00 00` (blank).
 
 ### Brightness: `0x18`
 
@@ -51,21 +49,19 @@ level: 0  1  2  3  4  5  6  7  8  9  10 11 12 13 14 15
 B:     fe 7e be 3e de 5e 9e 1e ee 6e ae 2e ce 4e 8e 0e
 ```
 
-The serial command `TLRdd` (0–15) calls this with `15 - dd`. Brightness is saved in NVS.
+- **[O, hw] 2026-10-12: level 0 (`fe`) is maximum brightness, level 15 (`0e`) is off.**
+- **[O, hw]** After power-up the display shows nothing until it gets a `0x18` frame with a visible level. Digit
+  frames sent first (in any parity) were accepted but stayed dark.
+- The serial command `TLRdd` (0–15) calls this with `15 - dd`. Brightness is saved in NVS.
+- At boot: `18 00`.
 
-**[O, hw] 2026-10-12:** the table runs bright → off: **level 0 (`fe`) is maximum brightness, level 15 (`0e`) is
-off**. That is why `TLRdd` inverts it. After power-up the display MCU shows nothing until it gets a `0x18` frame with
-a visible level: digit frames sent first (in any parity) were accepted but stayed dark.
-
-A second, 21-entry table at `0x3f41a78c` is used by `0x40138078`, which also sends a `0x18` frame. It indexes
-the table with `(x * 21) >> 16`, so it maps a 16-bit level (`x`) onto 21 steps. [I] This is probably brightness
-that follows the light intensity; the caller wasn't traced.
+A second, 21-entry table at `0x3f41a78c` is used by `0x40138078`, which also sends a `0x18` frame, indexed with
+`(x * 21) >> 16` (a 16-bit level `x` onto 21 steps). [I] Probably brightness that follows the light intensity; the
+caller wasn't traced.
 
 ```
 88 84 8c 82 8a 86 8e 4e ce 2e ae 6e ee 1e 9e 5e de 3e be 7e fe
 ```
-
-At boot the firmware sends `18 00`.
 
 ### Shutdown (I2C)
 
@@ -73,8 +69,8 @@ At boot the firmware sends `18 00`.
 
 ## Font
 
-From the table at `0x3f486910`, indexed by `ch - 0x20` with a 2-byte stride (only the first byte is used). Bit
-layout is the standard `0bPGFEDCBA` (bit 7 = decimal point).
+Table at `0x3f486910`, indexed by `ch - 0x20`, 2-byte stride (only the first byte is used). Bits are the standard
+`0bPGFEDCBA` (bit 7 = decimal point).
 
 ```
 ' '=00 !=86 "=22 #=7e $=6d %=d2 &=46 '=20 (=29 )=0b *=21 +=70 ,=10 -=40 .=80 /=52
@@ -93,7 +89,7 @@ uart:
   tx_pin: GPIO27
   baud_rate: 19200
   data_bits: 8
-  parity: ODD        # verify; try NONE if the display ignores frames
+  parity: ODD
   stop_bits: 1
 
 script:
@@ -107,6 +103,6 @@ script:
           uint8_t f[6] = {0x08,
                           (uint8_t)(h >= 10 ? DIG[h / 10] : 0x00), DIG[h % 10],
                           DIG[t.minute / 10], DIG[t.minute % 10],
-                          0x01 /* misc: colon? verify bit meaning */};
+                          0x01 /* misc: bit 0 = colon */};
           id(disp_uart).write_array(f, 6);
 ```

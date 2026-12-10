@@ -292,7 +292,8 @@ void test_rolling_history_policy() {
   state.source.flags = state.source.previous_flags = 4;
   state.source.wireless_state = 1;
   state.thermal.accept_pad(0, shared);
-  state.battery.initialized = state.source.flag_907c = true;
+  state.battery.initialized = true;
+  state.source.flag_907c = true;
   state.battery.samples.fill(3400); state.battery.total = 3400 * 64;
   io.wireless = 1;
   controller.step({}, io, io, io, io, HistoryPolicy::ROLLING_SUM);
@@ -402,13 +403,78 @@ void test_task() {
   assert(s.source.external_charger == 0 && s.shutdown.request == 2);
 }
 
+// The original's charge rules as read a second time, from the Rest+ image (7.1.649, 2026-11-22), set
+// against this port, which was written from the Rest image (7.1.645). The battery level takes no part in them (the
+// inputs have no such field); the "80" is a temperature limit.
+void test_original_charge_rules() {
+  struct Out { ChargeState s; int levels; };
+  auto run = [](ChargeState s, uint8_t flags, uint8_t mode, uint8_t temperature, int chip) {
+    Transport io; io.chip = chip;
+    io.outputs = 0x20 | (s.state == 3 || s.state == 7 ? 0x10 : 0) | (s.state == 4 || s.state == 8 ? 0x18 : 0);
+    charge_step(s, {flags, mode, temperature}, io);
+    return Out{s, io.outputs & 0x18};
+  };
+  // On the base, 0x10 ("level 1" in the original's logs) is set only when the charger reports charging (0x3A8 reads
+  // 0), the average is below 61, the amplifier and the lights are not both on, and the latch is clear.
+  assert(run({2, 0, 0}, 4, 1, 60, 0).levels == 0x10);
+  assert(run({2, 0, 0}, 4, 1, 60, 1).levels == 0);   // the charger does not report charging
+  assert(run({2, 0, 0}, 4, 1, 61, 0).levels == 0);   // 61 is not below 61
+  assert(run({2, 0, 0}, 4, 3, 60, 0).levels == 0);   // amplifier and lights both on
+  assert(run({2, 1, 0}, 4, 1, 60, 0).levels == 0);   // latched
+  // It is cleared when the average reaches 80, and that latches.
+  Out hot = run({3, 0, 0}, 4, 1, 80, 0);
+  assert(hot.levels == 0 && hot.s.flag_9080 == 1 && hot.s.state == 2);
+  assert(run({3, 0, 0}, 4, 1, 79, 0).levels == 0x10);
+  assert(run(hot.s, 4, 1, 20, 0).levels == 0);       // cool again: still held back
+  // The latch stays until the unit is put on the base again.
+  ThermalHistory history;
+  history.accept_pad(30, hot.s);
+  assert(hot.s.flag_9080 == 0 && hot.s.flag_907f == 0);
+  // On the cable there is no temperature test: only "the charger reports charging" and "not both on".
+  assert(run({6, 0, 0}, 1, 1, 255, 0).levels == 0x10);
+  assert(run({6, 0, 0}, 1, 1, 0, 1).levels == 0);
+  assert(run({6, 0, 0}, 1, 3, 0, 0).levels == 0);
+  // 0x08 ("level 2") is only ever on with the amplifier and the lights both off: from every state, with either on
+  // it is not set, and where it was on it is taken off.
+  for (uint8_t state : {2, 3, 4, 6, 7, 8})
+    for (uint8_t mode : {0, 1, 2, 3}) {
+      Out o = run({state, 0, 0}, state < 5 ? 4 : 1, mode, 20, 0);
+      assert(((o.levels & 0x08) != 0) == (mode == 0));
+    }
+}
+
+// Stock seeds the whole battery history with the first battery-ADC reading on the pass that finds the Hatch on
+// battery (0x401d7507..7514), and only then: a plug-in keeps the history and adds the comparator's reading to it.
+void test_seed_on_battery() {
+  PowerController controller;
+  TaskIO io;
+  auto &b = controller.task_state().battery;
+  io.wired = 1; io.measurement = 1;                      // on a cable: the comparator, which reads 4,232 mV
+  for (int i = 0; i < 70; i++) assert(controller.step({}, io, io, io, io, HistoryPolicy::ROLLING_SUM).report_accepted);
+  assert(controller.task_state().source.flags == 1 && b.reported == 100 && b.total == 4232u * 64);
+  assert(b.decision.kind == BatteryDecision::LIMIT && b.decision.value == 100);
+  io.wired = 0; io.calibrated = 2400;                    // unplugged: the battery ADC, 4,000 mV
+  auto result = controller.step({}, io, io, io, io, HistoryPolicy::ROLLING_SUM);
+  assert(controller.task_state().source.flags == 2 && result.raw == 4000 && result.report_accepted);
+  for (auto sample : b.samples) assert(sample == 4000);
+  assert(b.total == 4000u * 64 && b.decision.kind == BatteryDecision::ROUNDED);
+  io.calibrated = 2280;                                   // 3,800 mV: one more entry, no seeding
+  controller.step({}, io, io, io, io, HistoryPolicy::ROLLING_SUM);
+  assert(b.total == 4000u * 63 + 3800);
+  io.wired = 1;                                           // plugged in again: no seeding either
+  controller.step({}, io, io, io, io, HistoryPolicy::ROLLING_SUM);
+  assert(controller.task_state().source.flags == 1 && b.total == 4000u * 62 + 3800 + 4232);
+}
+
 int main() {
+  test_original_charge_rules();
   test_battery_report_contract();
   test_rolling_history_policy();
   test_simultaneous_sources();
   test_dynamic();
   test_runtime();
   test_task();
+  test_seed_on_battery();
   PowerController controller;
   const PowerController &view = controller;
   assert(view.state().state == 0);

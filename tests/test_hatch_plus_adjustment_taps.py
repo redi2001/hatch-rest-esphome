@@ -17,7 +17,7 @@ def adjustment_binary(tmp_path_factory):
     exe = tmp_path_factory.mktemp("adjustment_taps") / "adjustment_taps_test"
     subprocess.run([compiler, "-std=c++17", "-Wall", "-Wextra", "-Werror",
                     "-I", str(host), "-I", str(component),
-                    str(host / "adjustment_taps_test.cpp"), str(component / "hatch_plus.cpp"),
+                    str(host / "adjustment_taps_test.cpp"), *sorted(str(source) for source in component.glob("*.cpp")),
                     "-o", str(exe)], check=True)
     return exe
 

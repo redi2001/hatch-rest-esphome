@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <initializer_list>
 #include <limits>
+#include <string>
 
 namespace esphome { uint32_t test_now = 0; }
 using esphome::hatch_display::HatchDisplay;
@@ -257,7 +258,56 @@ void held_overlay_until_clear() {
   digits(d, {8, 0, 0, 0, 0x07, 0});
   tick(d, 62400); digits(d, {8, 0x5b, 0x4f, 0x66, 0x6d, 1});
 }
+// The link is one way: what is shown is sent again every 30 s, unchanged, so a lost frame does not leave the clock
+// dark or wrong until the next change. Not while something scrolls or is shown over the clock.
+void refresh() {
+  HatchDisplay d;
+  esphome::test_now = 1000;
+  d.show_time(12, 34); d.set_brightness(3);
+  tick(d, 1000); tick(d, 1100);
+  assert(d.frames.size() == 2);
+  tick(d, 30999); assert(d.frames.size() == 2);
+  tick(d, 31000); tick(d, 31100); assert(d.frames.size() == 4);
+  const auto a = d.frames[2].bytes, b = d.frames[3].bytes;
+  assert((a == d.frames[0].bytes && b == d.frames[1].bytes) || (a == d.frames[1].bytes && b == d.frames[0].bytes));
+  d.show_text_overlay("1234", 0); tick(d, 40000);
+  const size_t shown = d.frames.size();
+  tick(d, 70000); tick(d, 70100);
+  // over the clock: only the brightness again
+  assert(d.frames.size() == shown + 1 && d.frames.back().bytes.size() == 2);
+}
+// A button held: the number shown over the clock changes with every frame, and the clock's brightness with it.
+// The newest brightness still goes out, every other frame, and the number keeps up.
+void held_button_brightness() {
+  HatchDisplay d;
+  esphome::test_now = 1000;
+  d.show_time(12, 34); d.set_brightness_step(5);
+  tick(d, 1000); tick(d, 1100);
+  assert(d.frames.size() == 2 && d.frames[0].bytes.size() == 6 && d.frames[1].bytes.size() == 2);   // digits first at the start
+  uint32_t now = 1100, last_brightness = now, last_digits = now;
+  uint8_t sent_step_byte = d.frames[1].bytes[1];
+  int brightness_frames = 0, digit_frames = 0;
+  for (int i = 0; i < 200; i++) {            // 20 s, a change every 100 ms
+    now += 100;
+    d.show_text_overlay(std::to_string(i % 100), 3000);
+    d.set_brightness_step(static_cast<uint8_t>(6 + i % 15));
+    const size_t before = d.frames.size();
+    tick(d, now);
+    assert(d.frames.size() == before + 1);
+    const auto &f = d.frames.back().bytes;
+    if (f.size() == 2) { brightness_frames++; last_brightness = now; assert(f[1] != sent_step_byte); sent_step_byte = f[1]; }
+    else { digit_frames++; last_digits = now; }
+    assert(now - last_brightness <= 200 && now - last_digits <= 200);
+  }
+  assert(brightness_frames == 100 && digit_frames == 100);
+  // With only one kind waiting nothing is held back for the other.
+  tick(d, now + 100); tick(d, now + 200); now += 200;      // what still waited
+  d.set_brightness_step(1); tick(d, now + 100); d.set_brightness_step(2); tick(d, now + 200);
+  assert(d.frames.back().bytes.size() == 2 && d.frames[d.frames.size() - 2].bytes.size() == 2);
+}
 int main() {
+  refresh();
+  held_button_brightness();
   held_overlay_until_clear();
   start_and_repeat(); repeated_input_and_brightness(); short_and_decimals();
   cancel(); no_catchup_and_wrap(); startup_gap();

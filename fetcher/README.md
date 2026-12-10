@@ -1,33 +1,23 @@
 # Hatch firmware fetcher
 
-Small scripts that use Hatch's cloud API with **your own account** to find and download the firmware image Hatch
-serves for your device(s). This is how `firmware/riot_e831cd79dc02_riot_DFU_7_1_644.bin` was obtained.
+Finds and downloads the firmware image Hatch's cloud serves for the devices on **your own account**. This is how
+`firmware/riot_e831cd79dc02_riot_DFU_7_1_644.bin` was obtained.
 
-- `hatch_auth.py`: log in, get and cache an API token.
-- `hatch_firmware.py`: list devices, call the firmware version-check endpoint, and download any image it returns.
-- `hatch_api.py`: shared client (endpoints, auth header, request shapes).
+- Nothing here talks to a device or flashes anything; it fetches a file over HTTPS.
+- The token is account-scoped: treat `~/.cache/hatch/token.json` like a password.
+- Downloaded images are vendor property and git-ignored (`firmware/`, `*.bin`).
+- Hatch can change the API at any time.
 
-Nothing here talks to the device or flashes anything; it only fetches the file over HTTPS.
-
-## How it was derived
-
-Endpoints and request shapes were recovered by decompiling the Hatch Sleep Android app (`com.hatchbaby.rest`
-6.40.1) and cross-checked against the community library <https://github.com/dahlb/hatch_rest_api>.
-
-| Purpose | Request |
+| File | For |
 |---|---|
-| Login | `POST https://data.hatchbaby.com/public/v1/login` `{email,password}` → `{token}` |
-| Auth | header `X-HatchBaby-Auth: <token>` |
-| List devices | `GET /service/app/iotDevice/v2/fetch?iotProducts=restMini,restPlus,riot,...` |
-| Firmware check | `GET /service/app/firmwareVersion/v1/check?os=Android&product=<p>&macAddress=<mac>&currentAppVersion=&currentFirmwareVersion=&currentHardwareVersion=&mrb=false` |
-
-The firmware-check response maps to the app's `FirmwareVersionApi(url, <bool>, <bool>, version)`; `url` is the
-firmware download link (on Hatch's CDN, typically short-lived, so download promptly). The app flashes it over BLE
-with Nordic DFU.
+| `hatch_auth.py` | log in, get and cache an API token |
+| `hatch_firmware.py` | list devices, call the firmware version check, download the image it returns |
+| `hatch_api.py` | shared client (endpoints, auth header, request shapes) |
 
 ## Usage
 
-Needs Python 3.10+ and `requests` (in the repo's `requirements.txt`). Run from the repo root:
+Needs Python 3.10+ and `requests` (in the repo's `requirements.txt`). Run from the repo root, without
+`python -I`: the scripts import `hatch_api` from their own directory.
 
 ```sh
 # 1. Authenticate (token cached at ~/.cache/hatch/token.json)
@@ -42,23 +32,18 @@ export HATCH_PASSWORD='your-password'
 .venv/bin/python fetcher/hatch_firmware.py --insecure
 ```
 
-`--insecure` skips TLS verification for the download: `firmware.hatchbaby.com`'s certificate is expired. Other
-options:
+The download link is short-lived: download promptly.
 
-```sh
-fetcher/hatch_firmware.py --mac AA:BB:CC:DD:EE:FF        # one device
-fetcher/hatch_firmware.py --product riot --mac ...       # force the product type
-fetcher/hatch_firmware.py --check-only                   # show the JSON, don't download
-fetcher/hatch_firmware.py --current-fw 1.2.3             # "is there anything newer than 1.2.3?"
-fetcher/hatch_firmware.py --out ./fw                     # another download directory
-```
+| Option | Does |
+|---|---|
+| `--insecure` | skips TLS verification for the download (`firmware.hatchbaby.com`'s certificate is expired) |
+| `--mac AA:BB:CC:DD:EE:FF` | one device |
+| `--product riot` | force the product type |
+| `--check-only` | show the JSON, don't download |
+| `--current-fw 1.2.3`, `--current-hw` | ask whether anything newer than that version exists; left empty (the default), the server reports the latest image |
+| `--out ./fw` | another download directory |
 
-By default the scripts send **empty** current firmware/hardware versions, so the server reports the latest
-available image. Pass `--current-fw` / `--current-hw` to ask whether something newer than a given version exists.
-
-Don't run these with `python -I` like the analysis tools: they import `hatch_api` from their own directory.
-
-## Config / env vars
+## Environment variables
 
 | Var | Meaning | Default |
 |---|---|---|
@@ -68,12 +53,21 @@ Don't run these with `python -I` like the analysis tools: they import `hatch_api
 | `HATCH_TOKEN_CACHE` | token cache path | `~/.cache/hatch/token.json` |
 | `HATCH_USER_AGENT` | User-Agent header | `hatch_rest_api` |
 
-## Caveats
+## API
 
-- Hatch can change the API at any time. If the firmware check returns an unexpected shape, `hatch_firmware.py`
-  prints the raw JSON, and `_find_url()` scans the whole response for a firmware-looking URL rather than assuming
-  one key.
-- `mrb` is a boolean flag the app passes (`DeviceService.checkFirmwareVersion`); its meaning isn't documented. It
+From the Hatch Sleep Android app (`com.hatchbaby.rest` 6.40.1), cross-checked against
+<https://github.com/dahlb/hatch_rest_api>.
+
+| Purpose | Request |
+|---|---|
+| Login | `POST https://data.hatchbaby.com/public/v1/login` `{email,password}` → `{token}` |
+| Auth | header `X-HatchBaby-Auth: <token>` |
+| List devices | `GET /service/app/iotDevice/v2/fetch?iotProducts=restMini,restPlus,riot,...` |
+| Firmware check | `GET /service/app/firmwareVersion/v1/check?os=Android&product=<p>&macAddress=<mac>&currentAppVersion=&currentFirmwareVersion=&currentHardwareVersion=&mrb=false` |
+
+- The check's response maps to the app's `FirmwareVersionApi(url, <bool>, <bool>, version)`; `url` is the download
+  link. The app flashes it over BLE with Nordic DFU.
+- On an unexpected response shape `hatch_firmware.py` prints the raw JSON, and `_find_url()` scans the whole
+  response for a firmware-looking URL.
+- `mrb` is a boolean the app passes (`DeviceService.checkFirmwareVersion`); its meaning isn't documented. It
   defaults to `false`.
-- The token is account-scoped: treat `~/.cache/hatch/token.json` like a password. Only your own account and
-  devices are accessible. Downloaded images are vendor property and are git-ignored (`firmware/`, `*.bin`).

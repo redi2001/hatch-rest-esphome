@@ -58,6 +58,8 @@ CONFIG_SCHEMA = cv.All(
             # Folder on the card that holds the cache. Nothing outside it is ever written.
             cv.Optional(CONF_DIRECTORY, default="esphome_cache"): _cache_directory,
             cv.Optional(CONF_LIBRARY_ENABLED, default=False): cv.boolean,
+            # Spoken set-up prompts kept in the firmware itself (hatch-voice://<name>; see scripts/build_voice.py).
+            cv.Optional("voice_prompts", default=False): cv.boolean,
             # Total size the cache may grow to; least recently played files are deleted past it.
             cv.Optional(CONF_MAX_SIZE_MB, default=400): cv.int_range(min=1),
             # Always leave at least this much free on the card.
@@ -88,6 +90,8 @@ async def to_code(config: ConfigType) -> None:
     cg.add(var.set_power_pin(await cg.gpio_pin_expression(config[CONF_POWER_PIN])))
     cg.add(var.set_directory(config[CONF_DIRECTORY]))
     cg.add(var.set_library_enabled(config[CONF_LIBRARY_ENABLED]))
+    if config["voice_prompts"]:
+        cg.add_define("USE_HATCH_VOICE")
     cg.add(var.set_max_size_mb(config[CONF_MAX_SIZE_MB]))
     cg.add(var.set_min_free_mb(config[CONF_MIN_FREE_MB]))
     cg.add(var.set_max_file_mb(config[CONF_MAX_FILE_MB]))

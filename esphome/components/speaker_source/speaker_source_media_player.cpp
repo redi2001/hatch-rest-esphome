@@ -2,12 +2,19 @@
 
 #ifdef USE_ESP32
 
+#include "esphome/core/hal.h"
 #include "esphome/core/helpers.h"
+
+#include <algorithm>
+#include <cmath>
+#include <cstring>
 #include "esphome/core/log.h"
 
 #include <algorithm>
 
 namespace esphome::speaker_source {
+// Hatch: how long an item set to repeat that played nothing waits before it is tried again (see item_heard).
+static constexpr uint32_t NO_SOUND_RETRY_MS = 5000;
 
 static constexpr uint32_t MEDIA_CONTROLS_QUEUE_LENGTH = 20;
 
@@ -39,7 +46,7 @@ void SourceBinding::request_mute(bool is_muted) {
 
 // THREAD CONTEXT: Called from media source task thread; uses defer() to marshal to main loop
 void SourceBinding::request_play_uri(const std::string &uri) {
-  this->player->defer([this, uri]() { this->player->handle_play_uri_request_(this->pipeline, uri); });
+  this->player->defer([this, uri]() { this->player->handle_play_uri_request_(this->pipeline, uri, this->source); });
 }
 
 // THREAD CONTEXT: Called during code generation setup (main loop)
@@ -64,6 +71,11 @@ void SpeakerSourceMediaPlayer::setup() {
   this->media_control_command_queue_ = xQueueCreate(MEDIA_CONTROLS_QUEUE_LENGTH, sizeof(MediaPlayerControlCommand));
 
   this->pref_ = this->make_entity_preference<VolumeRestoreState>();
+  // Hatch: the limit is read first, so the volume that is put back is already held to it.
+  this->volume_limit_pref_ = global_preferences->make_preference<float>(0x48564C31);  // HVL1
+  float limit;
+  if (this->volume_limit_pref_.load(&limit) && limit >= VOLUME_LIMIT_LOWEST && limit <= 1.0f)
+    this->volume_limit_ = limit;
 
   VolumeRestoreState volume_restore_state;
   if (this->pref_.load(&volume_restore_state)) {
@@ -124,7 +136,18 @@ void SpeakerSourceMediaPlayer::handle_mute_request_(bool is_muted) {
 }
 
 // THREAD CONTEXT: Called from main loop via defer()
-void SpeakerSourceMediaPlayer::handle_play_uri_request_(uint8_t pipeline, const std::string &uri) {
+void SpeakerSourceMediaPlayer::handle_play_uri_request_(uint8_t pipeline, const std::string &uri,
+                                                        media_source::MediaSource *source) {
+  PipelineContext &request_ps = this->pipelines_[pipeline];
+  if (source != nullptr && request_ps.active_source == source &&
+      source->get_state() != media_source::MediaSourceState::IDLE && request_ps.stopping_source != source) {
+    // Hatch: the source that already owns playback asks to be started (Sendspin does this when its stream restarts
+    // mid-playback). Queuing that play would stop the source, wait for IDLE, and start it again once its stream
+    // has ended: the player then sits in PLAYING with nothing to play, and every later sound waits behind it.
+    // Hand the request straight back instead: the source notes that it was delivered and carries on playing.
+    source->play_uri(uri);
+    return;
+  }
   // Smart source is requesting the player to play a different URI
   auto call = this->make_call();
   call.set_media_url(uri);
@@ -146,6 +169,14 @@ void SpeakerSourceMediaPlayer::handle_media_state_changed_(uint8_t pipeline, med
     if (was_stopping) {
       ps.stopping_source = nullptr;
     }
+    // Hatch: it stopped (or ended) after all
+    if (ps.stop_expected_source == source) {
+      ps.stop_expected_source = nullptr;
+      this->cancel_timeout(STOP_TIMEOUT_IDS[pipeline]);
+    }
+    if (ps.abandoned_source == source) {
+      ps.abandoned_source = nullptr;
+    }
 
     // Clear pending flag if this was the source we asked to play
     if (ps.pending_source == source) {
@@ -162,8 +193,23 @@ void SpeakerSourceMediaPlayer::handle_media_state_changed_(uint8_t pipeline, med
 
       // Only advance the playlist if the track finished naturally (not stopped by the orchestrator)
       if (!was_stopping) {
-        this->queue_command_(MediaPlayerControlCommand::PLAYLIST_ADVANCE, pipeline);
+        if (source->has_internal_playlist()) {
+          // Hatch: a smart source (Sendspin) runs its own playlist and repeat. The pipeline's repeat stays at
+          // REPEAT_ONE so that local files loop, and it must not replay the smart source's entry when its stream
+          // ends: started again with no stream, the source would sit in PLAYING for good and every later sound
+          // would wait behind it. Its entry is dropped instead; the source asks again when it has a new stream.
+          ps.playlist.clear();
+          ps.shuffle_indices.clear();
+          ps.playlist_index = 0;
+        } else {
+          this->queue_command_(MediaPlayerControlCommand::PLAYLIST_ADVANCE, pipeline);
+        }
       }
+    }
+  } else if (state == media_source::MediaSourceState::ERROR) {
+    // Hatch: the source that is playing (or was asked to) broke off; its IDLE follows. See item_failed.
+    if (ps.active_source == source || ps.pending_source == source) {
+      ps.item_failed = true;
     }
   } else if (state == media_source::MediaSourceState::PLAYING) {
     // Source started playing - make it the active source if no one else is active
@@ -198,8 +244,13 @@ size_t SpeakerSourceMediaPlayer::handle_media_output_(uint8_t pipeline, media_so
     }
     size_t bytes_written = ps.speaker->play(data, length, pdMS_TO_TICKS(timeout_ms));
     if (bytes_written > 0) {
+      if (pipeline == MEDIA_PIPELINE) {
+        this->note_audio_level_(data, bytes_written, stream_info, ps.pending_frames.load(std::memory_order_relaxed));
+        this->stream_channels_.store(stream_info.get_channels(), std::memory_order_relaxed);
+      }
       // Track frames sent to speaker for this source
       ps.pending_frames.fetch_add(stream_info.bytes_to_frames(bytes_written), std::memory_order_relaxed);
+      ps.item_heard.store(true, std::memory_order_relaxed);
     }
     return bytes_written;
   }
@@ -237,6 +288,19 @@ media_player::MediaPlayerState SpeakerSourceMediaPlayer::get_source_state_(
 void SpeakerSourceMediaPlayer::loop() {
   // Process queued control commands
   this->process_control_queue_();
+  this->update_audio_level_();
+  // Hatch: the sound now leaving turned out to be mono or stereo, which the volume law depends on for WAVs.
+  const uint8_t channels = this->stream_channels_.load(std::memory_order_relaxed);
+  if (channels != 0 && channels != this->applied_channels_) {
+    this->applied_channels_ = channels;
+    if (this->file_is_wav_) {
+      for (auto &ps : this->pipelines_) {
+        if (ps.is_configured()) {
+          ps.speaker->set_volume(this->speaker_volume_(this->volume));
+        }
+      }
+    }
+  }
 
   // Update state based on active sources - announcement pipeline takes priority
   media_player::MediaPlayerState old_state = this->state;
@@ -249,6 +313,10 @@ void SpeakerSourceMediaPlayer::loop() {
                                       (ann_ps.repeat_mode != REPEAT_OFF && !ann_ps.playlist.empty());
   bool media_playlist_active = (media_ps.playlist_index < media_ps.playlist.size()) ||
                                (media_ps.repeat_mode != REPEAT_OFF && !media_ps.playlist.empty());
+  // Hatch: an item that broke off is not "between two items": the player says idle while it waits to try it again,
+  // whether or not this loop happened to run between the source's ERROR and its IDLE (see item_failed).
+  announcement_playlist_active = announcement_playlist_active && !ann_ps.item_failed;
+  media_playlist_active = media_playlist_active && !media_ps.item_failed;
 
   // Check announcement pipeline first
   media_source::MediaSource *announcement_source = ann_ps.active_source;
@@ -326,6 +394,7 @@ bool SpeakerSourceMediaPlayer::try_execute_play_uri_(const std::string &uri, uin
         ps.stopping_source = active_source;
         active_source->handle_command(media_source::MediaSourceCommand::STOP);
         ps.speaker->stop();
+        this->expect_stop_(pipeline, active_source);
       }
       return false;  // Leave in queue, retry next loop
     }
@@ -334,12 +403,32 @@ bool SpeakerSourceMediaPlayer::try_execute_play_uri_(const std::string &uri, uin
   // Also check target source directly - handles case where source errored before PLAYING state
   media_source::MediaSourceState target_state = target_source->get_state();
   if (target_state != media_source::MediaSourceState::IDLE) {
+    if (ps.abandoned_source == target_source) {
+      // Hatch: this source was released from the pipeline without ever reporting IDLE, and now has something to
+      // play. It cannot be restarted (it never stopped), so it gets the pipeline back as it is. play_uri() lets it
+      // note that its request was delivered; it reports IDLE normally when this stream ends.
+      if (!ps.speaker->is_stopped()) {
+        return false;  // Speaker not ready yet, retry later
+      }
+      ps.abandoned_source = nullptr;
+      ps.stopping_source = nullptr;
+      ps.pending_source = nullptr;
+      ps.last_source = nullptr;
+      ps.active_source = target_source;
+      if (pipeline == MEDIA_PIPELINE) {
+        this->apply_trim_for_uri_(uri);
+      }
+      target_source->play_uri(uri);
+      ps.pending_frames.store(0, std::memory_order_relaxed);
+      return true;  // Remove from queue
+    }
     // Only send STOP command once per source
     if (ps.stopping_source != target_source) {
       ESP_LOGV(TAG, "Pipeline %u: target source busy, stopping", pipeline);
       ps.stopping_source = target_source;
       target_source->handle_command(media_source::MediaSourceCommand::STOP);
       ps.speaker->stop();
+      this->expect_stop_(pipeline, target_source);
     }
     return false;  // Leave in queue, retry next loop
   }
@@ -354,6 +443,9 @@ bool SpeakerSourceMediaPlayer::try_execute_play_uri_(const std::string &uri, uin
 
   // Set pending source so handle_media_state_changed_ can recognize it when the source transitions to PLAYING
   ps.pending_source = target_source;
+  if (pipeline == MEDIA_PIPELINE) {
+    this->apply_trim_for_uri_(uri);
+  }
 
   // Speaker is ready, try to play
   if (!target_source->play_uri(uri)) {
@@ -393,21 +485,6 @@ void SpeakerSourceMediaPlayer::queue_play_current_(uint8_t pipeline, uint32_t de
                       [this, pipeline]() { this->queue_command_(MediaPlayerControlCommand::PLAY_CURRENT, pipeline); });
   } else {
     this->queue_command_(MediaPlayerControlCommand::PLAY_CURRENT, pipeline);
-  }
-}
-
-// THREAD CONTEXT: Called from main loop (handle_player_command_)
-// Hatch: with repeat one, a simple source that can loop its file without stopping (sd_cache) does so itself, so the
-// speaker keeps running instead of draining and restarting between plays. Sources that ignore the command (as simple
-// sources should) still go IDLE at the end, and PLAYLIST_ADVANCE replays them as before.
-void SpeakerSourceMediaPlayer::send_repeat_to_sources_(uint8_t pipeline) {
-  PipelineContext &ps = this->pipelines_[pipeline];
-  auto command = ps.repeat_mode == REPEAT_ONE ? media_source::MediaSourceCommand::REPEAT_ONE
-                                              : media_source::MediaSourceCommand::REPEAT_OFF;
-  for (auto &binding : ps.sources) {
-    if (!binding->source->has_internal_playlist()) {
-      binding->source->handle_command(command);
-    }
   }
 }
 
@@ -463,6 +540,16 @@ void SpeakerSourceMediaPlayer::process_control_queue_() {
     }
 
     case MediaPlayerControlCommand::PLAYLIST_ADVANCE: {
+      // Hatch: repeat one, and the item played nothing at all or broke off: tried again after a pause, not at once
+      // (see item_heard, item_failed).
+      if (ps.repeat_mode == REPEAT_ONE && ps.playlist_index < ps.playlist.size() &&
+          (!ps.item_heard.load(std::memory_order_relaxed) || ps.item_failed)) {
+        ESP_LOGW(TAG, "Pipeline %u: %s; trying again in %u s", pipeline, ps.item_failed ? "the sound broke off" : "nothing played",
+                 unsigned(NO_SOUND_RETRY_MS / 1000));
+        this->queue_play_current_(pipeline, NO_SOUND_RETRY_MS);
+        command_executed = true;
+        break;
+      }
       // Internal message: a track finished, advance to next
       if (ps.repeat_mode != REPEAT_ONE) {
         ps.playlist_index++;
@@ -484,6 +571,8 @@ void SpeakerSourceMediaPlayer::process_control_queue_() {
 
     case MediaPlayerControlCommand::PLAY_CURRENT: {
       // Play the item at current playlist index (mapped through shuffle if active)
+      ps.item_heard.store(false, std::memory_order_relaxed);
+      ps.item_failed = false;
       if (ps.playlist_index < ps.playlist.size()) {
         size_t actual_position = this->get_playlist_position_(pipeline);
         command_executed = this->try_execute_play_uri_(ps.playlist[actual_position], pipeline);
@@ -583,6 +672,9 @@ void SpeakerSourceMediaPlayer::handle_player_command_(media_player::MediaPlayerC
       ps.playlist_index = 0;
       if (target_source != nullptr) {
         target_source->handle_command(media_source::MediaSourceCommand::STOP);
+        if (active_source != nullptr && active_source->get_state() != media_source::MediaSourceState::IDLE) {
+          this->expect_stop_(pipeline, active_source);  // Hatch: a stop must end with the player IDLE
+        }
       }
       break;
     }
@@ -678,24 +770,6 @@ void SpeakerSourceMediaPlayer::handle_player_command_(media_player::MediaPlayerC
   }
 }
 
-// A replacement URI must not wait behind an older play that is waiting for a source to release.
-// Keep transport/repeat commands and commands for the other pipeline in their original order.
-void SpeakerSourceMediaPlayer::discard_pending_playback_(uint8_t pipeline) {
-  std::vector<MediaPlayerControlCommand> retained;
-  MediaPlayerControlCommand command{};
-  while (xQueueReceive(this->media_control_command_queue_, &command, 0) == pdTRUE) {
-    if (command.pipeline == pipeline && command.type != MediaPlayerControlCommand::SEND_COMMAND) {
-      if (command.type == MediaPlayerControlCommand::PLAY_URI ||
-          command.type == MediaPlayerControlCommand::ENQUEUE_URI)
-        delete command.data.uri;
-    } else {
-      retained.push_back(command);
-    }
-  }
-  for (const auto &pending : retained)
-    xQueueSend(this->media_control_command_queue_, &pending, 0);
-}
-
 // THREAD CONTEXT: Called from main loop only. Entry points:
 // - HA/automation commands (direct)
 // - handle_play_uri_request_() via make_call().perform() (deferred from source tasks)
@@ -751,6 +825,7 @@ void SpeakerSourceMediaPlayer::control(const media_player::MediaPlayerCall &call
         ps.stopping_source = active_source;
         active_source->handle_command(media_source::MediaSourceCommand::STOP);
         ps.speaker->stop();
+        this->expect_stop_(control_command.pipeline, active_source);
       }
     }
     return;
@@ -853,12 +928,14 @@ void SpeakerSourceMediaPlayer::set_mute_state_(bool mute_state, bool publish) {
 }
 
 void SpeakerSourceMediaPlayer::set_volume_(float volume, bool publish) {
+  // Hatch: nothing is louder than the limit, whoever asks.
+  if (volume > this->volume_limit_) volume = this->volume_limit_;
   // Remap the volume to fit within the configured limits
-  float bounded_volume = remap<float, float>(volume, 0.0f, 1.0f, this->volume_min_, this->volume_max_);
-
+  // Hatch: a per-file trim lowers what the speaker gets, not the volume that is shown and stored.
+  const float speaker_volume = this->speaker_volume_(volume);
   for (auto &ps : this->pipelines_) {
     if (ps.is_configured()) {
-      ps.speaker->set_volume(bounded_volume);
+      ps.speaker->set_volume(speaker_volume);
     }
   }
 

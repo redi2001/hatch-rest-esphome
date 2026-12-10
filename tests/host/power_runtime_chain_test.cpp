@@ -1,4 +1,6 @@
 // The Python runner inserts actual owner method definitions at OWNER_METHODS.
+#include "esphome/components/hatch_plus_power/health.h"
+#include "esphome/components/hatch_plus_power/battery_display.h"
 #include <cassert>
 #include <cmath>
 #include "esphome/components/hatch_plus_power/power_status.h"
@@ -40,9 +42,9 @@ struct Expander {bool ok=true;unsigned reads=0;uint8_t address=0,values[3]{0x60,
 struct Controller {struct State {struct Shutdown{unsigned request=1;}shutdown;struct Battery{int reported=50;}battery;struct Status{int published=0;}status;struct Source{int external_charger=0;}source;}s;const State &task_state(){return s;}};
 #include "esphome/components/hatch_plus_power/runtime_adapter.h"
 struct Bus {
- unsigned reads=0,writes=0,off_attempts=0;uint8_t source=0;bool fail_off=false,fail_reads=false;
+ unsigned reads=0,writes=0,off_attempts=0;uint8_t source=0,timers=0;bool fail_off=false,fail_reads=false;
  bool read(uint8_t,uint8_t reg,uint8_t *data,size_t n){
-  ++reads;if(fail_reads)return false;for(size_t i=0;i<n;++i)data[i]=reg+i==0x74?source:0;return true;
+  ++reads;if(fail_reads)return false;for(size_t i=0;i<n;++i)data[i]=reg+i==0x74?source:reg+i==0x78?timers:0;return true;
  }
  bool write(uint8_t,uint8_t reg,const uint8_t *data,size_t){
   ++writes;
@@ -61,12 +63,16 @@ class HatchPlusPower;
 using Runtime=PowerRuntime<Bus,Adc,HatchPlusPower>;
 class HatchPlusPower {
 public:
+ void log_diagnostics_(){} // read-only diagnostic hook, not under test here
+ void publish_charge_telemetry_(){} // reads the controller's state for Home Assistant, changes nothing; not under test here
  std::vector<uint8_t> pwm_channels_{0,1,2,3};
  bool desired_amp_=false,desired_led_=false,desired_initialized_=false,speaker_ready_=false;uint32_t speaker_ready_tick_=0;Speaker speaker_object;Speaker *speaker_=&speaker_object;
  LoadState load_;Light *light_;Player *player_;Display *display_;std::unique_ptr<Runtime>runtime_;
- bool indicator_blank_failed_=false;bool owner_fault_=false,power_off_failed_=false,power_off_committed_=false,wifi_disabled_for_power_off_=false;
+ bool indicator_blank_failed_=false;uint16_t fault_causes_=0; void amp_request_failed_(int){amp_failed_requests++;} unsigned amp_failed_requests=0; bool owner_fault_=false,power_off_failed_=false,power_off_committed_=false,wifi_disabled_for_power_off_=false;
  bool hardware_status_valid_=false,charging_enabled_with_power_=false;
  bool preparing_=false,allow_control_=true,stopped_=false,amp_timer_active_=false,failed=false;
+ bool rest_board_=false; bool detect_rest_board_(){return false;}  // these tests are a Rest+: the board check is not part of them
+ esphome::hatch_plus_power::BatteryDisplay battery_display_; float shown_percent_=0; uint32_t millis(){return 0;}  // the shown level has its own test (battery_display_test.cpp)
  uint32_t now=0,amp_timer_tick_=0,led_second_tick_=0,quiet_ticks_=0,quiet_start_=0;unsigned shutdown_reason_=0;uint16_t outputs=0x500;bool fail_write=false;
  Sensor *battery_report_age_=nullptr,*battery_report_accepted_=nullptr,*owner_fault_sensor_=nullptr;
  Sensor *battery_percent_=nullptr,*power_status_=nullptr,*external_power_=nullptr,*charge_enable_=nullptr;
@@ -85,7 +91,7 @@ public:
  int battery_report_lock(){return 1;}void battery_report_unlock(){}bool disable_critical(){return false;}
  int lock(){return 1;}void unlock(){}void configure_virtual(unsigned,unsigned,unsigned,unsigned){}
  void source_changed(unsigned){}int reset_greenpak(){return 0;}
- void display(bool){}void drain_logs(){}void external_critical(){}
+ unsigned shown=0,resets_shown=0,held=0;void display(bool reset){++shown;resets_shown+=reset;}void power_button_held(){++held;}void drain_logs(){}void external_critical(){}
  void service(uint32_t index,uint32_t){assert(index!=3);++nonpower;}
  void delay(unsigned ticks);
  void prepare();void state_shutdown(unsigned);bool led_busy();void loop();
@@ -125,6 +131,24 @@ int main(){
   b.fail_reads=false;o.now=200;o.runtime_->step();
   assert(o.runtime_->last_result().sampled&&!o.runtime_->last_result().report_accepted);
   assert(o.runtime_->report_age_ms()==100);
+ }
+ // The power button held: the chip's two-second timer (bit 0x3c1) is passed on whatever the power source, also
+ // where nothing is shown for it (external power, before the five-second timer, bit 0x3c3).
+ for(bool external:{false,true}) {
+  Light l;Player p;Display d;HatchPlusPower o;Bus b;Adc a;
+  o.light_=&l;o.player_=&p;o.display_=&d;
+  o.runtime_=std::make_unique<Runtime>(b,0x10,a,o,0);
+  b.source=external?0x40:0;
+  o.now=100;o.runtime_->step();o.now=200;o.runtime_->step();
+  assert(bool(o.runtime_->controller().task_state().source.flags&1)==external);
+  assert(o.held==0&&o.shown==0);
+  b.timers=0x02;o.now=300;o.runtime_->step();
+  assert(o.held==1&&o.shown==(external?0u:1u)&&o.resets_shown==0);
+  b.timers=0x0a;o.now=400;o.runtime_->step();
+  assert(o.held==2&&o.resets_shown==1);
+  b.timers=0;o.now=500;o.runtime_->step();
+  assert(o.held==2);
+  assert(!o.runtime_->controller().task_state().shutdown.request);
  }
  Light light;Player player;Display display;HatchPlusPower owner;Bus bus;Adc adc;
  owner.light_=&light;owner.player_=&player;owner.display_=&display;

@@ -44,6 +44,7 @@ void HatchPlusIndicator::loop() {
   uint8_t desired = automatic_active_ ? automatic_desired_ : desired_;
   if (automatic_active_ &&
       ((state_ != nullptr && !state_->remote_values.is_on()) ||
+       (upright_ != nullptr && upright_->state) ||
        (indicator_ == BATTERY && power_->indicator_charging() && (now / 500) % 2 != 0)))
     desired = 0;
   if (applied_valid_ && desired == applied_ && now - last_success_ < 5000)
@@ -64,14 +65,19 @@ void HatchPlusIndicator::loop() {
 uint8_t HatchPlusIndicator::automatic_color() const {
   switch (indicator_) {
     case WIFI:
-      return wifi::global_wifi_component != nullptr && wifi::global_wifi_component->is_connected() ? 1 : 2;
+      if (away_ != nullptr && away_->state)
+        return 3;
+      if (wifi::global_wifi_component == nullptr || !wifi::global_wifi_component->is_connected())
+        return 2;
+      return connected_ != nullptr && !connected_->state ? 3 : 1;
     case BATTERY: {
       if (power_ == nullptr)
         return 0;
       const float percent = power_->indicator_battery_percent();
       if (!std::isfinite(percent) || percent < 0 || percent > 100)
         return 0;
-      return percent < 25 ? 2 : (percent < 50 ? 3 : 1);
+      // As the original: red to 10 %, yellow to 20 %, green above.
+      return percent <= 10 ? 2 : (percent <= 20 ? 3 : 1);
     }
     case LOCK:
       return hatch_ != nullptr && hatch_->get_child_lock() ? 2 : 0;

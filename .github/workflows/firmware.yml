@@ -2,14 +2,14 @@ name: Firmware build check
 on:
   workflow_dispatch:
   push:
-    paths: ['esphome/**', '.github/workflows/firmware.yml']
+    paths: ['esphome/**', 'scripts/**', '.github/workflows/firmware.yml']
   pull_request:
-    paths: ['esphome/**', '.github/workflows/firmware.yml']
+    paths: ['esphome/**', 'scripts/**', '.github/workflows/firmware.yml']
 permissions:
   contents: read
 jobs:
   compile:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     name: Compile (ESPHome ${{ matrix.esphome }})
     # The pinned version is the gate; latest is an early-warning build that may fail on upstream changes.
     continue-on-error: ${{ matrix.esphome == 'latest' }}
@@ -40,11 +40,20 @@ jobs:
               'fallback_ap_password: "' + secrets.token_urlsafe(24) + '"\n'
               'api_encryption_key: "' + key + '"\n'
               'encryption_key: "' + key + '"\n')
+      # The release image is what every Hatch runs. Its config is validated on both ESPHome versions; the full
+      # build, with the secrets-and-size scan a release goes through, runs on the pinned version only (time).
+      - name: Validate the release config
+        run: esphome -s update_unsigned true config esphome/hatch-release.yaml > /dev/null
       - name: Compile configs (validation only)
         run: |
           esphome compile esphome/hatch-rest.yaml
           esphome compile esphome/hatch-plus-example.yaml
           esphome compile esphome/hatch-plus-power-compile.yaml
+      - name: Compile the release image and scan it
+        if: matrix.esphome != 'latest'
+        run: |
+          esphome -s release_version 0.0.0-ci -s update_unsigned true compile esphome/hatch-release.yaml
+          python scripts/scan_image.py esphome/.esphome/build/hatch/build/firmware.ota.bin
       # Deliberately do not publish these binaries: they contain CI-only credentials.
       - name: Remove temporary credentials
         if: always()

@@ -1,0 +1,53 @@
+# SUPERSEDED by hatch-release.yaml: that is the image for a Hatch that goes to another house (no keys or passwords
+# in it at all, set-up without a sign-in, self-update). Do not start from this file. It stays as an example of a
+# private build with a set-up password and its own key, and because a host test reads it.
+#
+# A Hatch that goes to another house: nothing of the builder's Wi-Fi inside it, and everything its new people need
+# is on the Hatch itself. See docs/web-page.md ("A Hatch with nothing else around it").
+#
+#   1. Plug it in. After a quarter of a minute it opens a Wi-Fi of its own, named after the unit (hatch-a1b2c3).
+#   2. Press the two-arrow button twice, join the Hatch Wi-Fi, and open http://192.168.4.1/ in a browser.
+#      Sign in as hatch with hatchsetup. Set a new browser password, then enter the home Wi-Fi details.
+#   3. Once it joins the home Wi-Fi, the Hatch scrolls its new address on the clock.
+#      Two presses of the bottom button (the two arrows) show the address again.
+#
+# secrets.yaml needs gift_ap_password (8 characters or more),
+# gift_placeholder_password (long random text), and gift_encryption_key (a unique API and OTA key).
+substitutions:
+  name: hatch
+  friendly_name: Hatch
+packages:
+  hatch: !include hatch-plus-example.yaml
+  web: !include hatch-plus-web.yaml
+hatch_web:
+  first_login_password: hatchsetup
+  setup_ap: true
+api:
+  encryption:
+    key: !secret gift_encryption_key
+wifi:
+  # A network that does not exist, in place of the builder's own: the Hatch finds nothing and offers its set-up
+  # Wi-Fi. What is entered there is kept on the Hatch and used from then on.
+  ssid: hatch-not-set-up
+  password: !secret gift_placeholder_password
+  ap:
+    password: !secret gift_ap_password
+    ap_timeout: 15s
+time:
+# Chicago's time until something says another: its people on the Hatch's page (Settings, "Timezone"), else the Home
+# Assistant it is connected to, else the phone it was set up from. Stated here so that it does not depend on where
+# the image was built.
+- id: !extend ha_time
+  timezone: America/Chicago
+- id: !extend sntp_time
+  timezone: America/Chicago
+binary_sensor:
+- id: !extend btn_bottom
+  on_multi_click:
+  - timing:
+    - ON for at most 1s
+    - OFF for at most 0.6s
+    - ON for at most 1s
+    - OFF for at least 0.2s
+    then:
+    - lambda: id(hatch_web_page).open_setup();

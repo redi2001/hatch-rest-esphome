@@ -83,14 +83,34 @@ class PacketContract(unittest.TestCase):
             else:
                 self.assertIsNone(result)
 
-    def test_out_of_order_or_malformed_reply_is_not_accepted(self):
+    def test_malformed_reply_is_not_accepted(self):
         from server import JsonReplies
-        for packet in (b"short", (0x80000001).to_bytes(4, "little") + b'{"result":"OK"}',
-                       (0x80000000).to_bytes(4, "little") + b"not JSON"):
+        for packet in (b"shrt", (0x80000000).to_bytes(4, "little") + b"not JSON"):
             with self.subTest(packet=packet):
                 reader = JsonReplies()
                 with self.assertRaises(ValueError):
                     reader.feed(packet)
+
+    def test_out_of_order_continuation_is_dropped_not_accepted(self):
+        from server import JsonReplies
+        reader = JsonReplies()
+        self.assertIsNone(reader.feed((0x80000001).to_bytes(4, "little") + b'{"result":"OK"}'))
+
+    def test_command_reply_inside_status_stream(self):
+        # A stock Rest streams wifiStatus in 16-byte frames; a one-frame command reply can land mid-stream.
+        from server import JsonReplies
+        status = json.dumps({"wifiStatus": {"status": "STA_DISCONNECTED", "reason": "NO_AP_FOUND"}}).encode()
+        frames = [status[i:i+16] for i in range(0, len(status), 16)]
+        def frame(index, chunk, final):
+            return (index | (0x80000000 if final else 0)).to_bytes(4, "little") + chunk
+        reader = JsonReplies()
+        self.assertIsNone(reader.feed(frame(0, frames[0], False)))
+        self.assertEqual(reader.feed(frame(0, b'{"result":"OK"}', True)), {"result": "OK"})
+        for index in range(1, len(frames)):  # orphaned rest of the status stream
+            self.assertIsNone(reader.feed(frame(index, frames[index], index == len(frames) - 1)))
+        for index, chunk in enumerate(frames):  # the next stream reassembles normally
+            result = reader.feed(frame(index, chunk, index == len(frames) - 1))
+        self.assertEqual(result, json.loads(status))
 
 
 class ProvisioningErrors(unittest.TestCase):
@@ -312,11 +332,12 @@ class FlashDiagnostics(unittest.IsolatedAsyncioTestCase):
         secret = "private-command-echo"
         callbacks_observed = []
 
-        async def diagnostic_wait(awaitable, seconds):
-            awaitable.close()
+        async def diagnostic_sleep(seconds):
+            # The first second of listening for the unit's answer.
             from server import FLASH_OBSERVE_SECONDS, FIRMWARE_URL_SECONDS
-            self.assertEqual(seconds, FLASH_OBSERVE_SECONDS)
+            self.assertEqual(seconds, 1)
             self.assertGreater(FIRMWARE_URL_SECONDS, FLASH_OBSERVE_SECONDS)
+            self.assertEqual(callbacks_observed, [], "the unit answers once")
             callback = client.callbacks[NOTIFY]
             raw = json.dumps({"result": "E01", "command": secret,
                               "iotStatus": {"status": "TIME_FETCH_FAIL", "isFail": True, "reason": 7}}).encode()
@@ -330,9 +351,12 @@ class FlashDiagnostics(unittest.IsolatedAsyncioTestCase):
 
         with patch.object(app, "check_advertise_address"), \
                 patch.dict("sys.modules", {"bleak": types.SimpleNamespace(BleakClient=lambda *a, **kw: client)}), \
-                patch("server.asyncio.wait_for", side_effect=diagnostic_wait):
+                patch("server.asyncio.sleep", side_effect=diagnostic_sleep):
+            app.install = dict(address="second-unit", image="esphome", route="wsup", stage="connecting",
+                               answer=None, time=None, cloud=False, outcome=None, error=None)
             with self.assertRaisesRegex(ValueError, "wsup update request rejected: E01"):
                 await app.flash({"address": "second-unit", "image": "esphome"})
+        self.assertEqual((app.install["answer"], app.install["time"], app.install["outcome"]), ("E01", False, "refused"))
         self.assertIsNone(app.lease)
         self.assertEqual(len(callbacks_observed), 1)
         self.assertIn('"result": "E01"', callbacks_observed[0])

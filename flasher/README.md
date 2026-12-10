@@ -1,239 +1,195 @@
-# Local Rest+ BLE flasher
+# Bluetooth flasher
 
-Experimental local Wi-Fi provisioning and first-install tool for the Hatch
-**Rest+ (2nd gen), HBRESTPLUS2** running stock firmware. Tested on macOS with
-stock **7.1.645 / hardware 8.0.2** and **7.1.503 / hardware 8.0.1**.
-**Rest (HBREST2), other generations, and other stock revisions are not verified.**
-A matching BLE service or a manual protocol override does not establish support.
+Puts ESPHome firmware on a stock Hatch Rest+ (HBRESTPLUS2) or Rest (HBREST2), 2nd gen, without opening it. Over
+Bluetooth it gives the Hatch a Wi-Fi network and tells it to install an image served from this computer. Runs on
+Windows, macOS and Linux.
 
-This directory runs independently of the ESPHome components in this repository.
-It does not include or build Rest+ firmware. Supply an application-only image
-built for your exact hardware; **do not use the repository's Rest YAML on Rest+**.
-The BLE transport cannot validate a firmware's pin mapping or hardware support.
+Step by step: [Installing on a stock Hatch](../docs/install.md). The flasher's own page walks through the same
+steps: Find your Hatch, Wi-Fi, Install, Set it up. Everything a first install does not need (the route by hand, a
+block rule or the Windows hotspot route, another firmware file, restoring stock, a subnet check, the log) is under
+**Advanced** on that page. This file is the reference.
+
+## Before you start
+
+- **Never put an image built from `esphome/hatch-rest.yaml` on a Rest+.** It is for the Rest only, and the
+  Bluetooth route cannot check that an image fits the hardware. The release image (`hatch-rest.ota.bin`,
+  `firmware` branch) runs on both models; `flash-hatch.cmd` only ever picks that one.
+- Only the application-only `firmware.ota.bin`. A firmware slot holds 3 MB (0x300000 bytes); the flasher, like
+  `scripts/scan_image.py`, refuses an image within 64 KB of that. Never `firmware.factory.bin`, a merged image or
+  a full-flash backup.
+- No full-flash backup on this route. The Hatch's bootloader drops a firmware that cannot start for the previous
+  one; past that, recovery is the [serial port inside the unit](../docs/serial-flashing.md).
+- During the install the Hatch must reach `time.hatchbaby.com` (plain HTTP) and this computer on the flasher's
+  port. No block is needed as a rule (a Rest+ registered with Hatch's cloud installed with none); if a Hatch
+  ignores the request, block it from the internet except the time server for the install, or use
+  [the Windows hotspot route](windows/README.md). See [the install guide](../docs/install.md#if-it-does-not-go).
+- The dashboard and its controls listen on `127.0.0.1` only and answer only to that name. The `--advertise`
+  address is opened for the firmware URL alone, while an install runs.
+
+## Stock versions
+
+| Model | Stock version | Route | Result |
+|---|---|---|---|
+| Rest+ (`RIOT Plus`) | 7.1.645, 7.1.649, 7.1.650 | `WSUP` URL command | installs (hardware 8.0.2) |
+| Rest+ (`RIOT Plus`) | 7.1.503 | BLE JSON `state.rF` | installs (hardware 8.0.1) |
+| Rest (`RIOT`) | 7.1.650 | `WSUP` URL command | installs (hardware 7.0.2) |
+| either | 7.1.345 | either | refused: update the Hatch once in Hatch's app, then install |
+
+The dashboard picks the route for every row that installs (`UPDATE_PROTOCOLS` in `stock_protocol.py`). For
+anything else it shows the reason and the route is chosen by hand.
+
+## Files
+
+| File | For |
+|---|---|
+| `server.py`, `dashboard.html` | the flasher and its page (`http://127.0.0.1:8000`) |
+| `stock_protocol.py` | what a stock Hatch speaks over Bluetooth: framing, model and version, install routes; shared by the two below and above |
+| `improv.py` | gives a freshly installed Hatch its Wi-Fi over Bluetooth (Improv); the flasher runs it after an install when started with `--wifi-secrets` |
+| `stock_update.py` | reads a stock Hatch's model and version (`--dry-run`); can send the stock "requested firmware" request for a version of Hatch's own firmware (stock 7.1.345 accepts the request and does not act on it). It checks Hatch's server certificate; `--skip-certificate-check` turns that off, with a warning |
+| `windows/` | [the Windows PC's Mobile Hotspot as the Hatch's network](windows/README.md), with a recording of what the Hatch asks for |
+| `../flash-hatch.cmd [this PC's address]` | Windows: finds this PC's address (or takes it), sets up Python on first run, fetches the release image, starts the flasher and opens its page |
 
 ## Install
 
-From the repository root, with Python 3.13 and `uv`:
+Python 3.12 or newer, a Bluetooth adapter with OS Bluetooth permission, and LAN access from the Hatch to this
+computer. Bleak is the only dependency; ESPHome and Web Bluetooth are not needed. From the repository root:
 
 ```sh
-uv venv --python 3.13 .venv-flasher
-uv pip install --python .venv-flasher/bin/python -r flasher/requirements.txt
-.venv-flasher/bin/python flasher/server.py --help
+python3 -m venv .venv-flasher
+.venv-flasher/bin/pip install -r flasher/requirements.txt
 ```
-
-Bleak is the only runtime dependency; ESPHome is not required to run this tool.
-A working Bluetooth adapter, OS Bluetooth permissions, and LAN access from the
-Hatch to the server are required. Other operating systems are not hardware-tested.
-The dashboard uses the browser's built-in APIs and has no npm dependencies.
-
-## Read-only version probe and update protocol
-
-After Scan and explicit target selection, click **Probe device**. This reads
-standard BLE model, firmware and hardware characteristics only; it sends no
-setup, authentication, registration, reset or update command. Flashing requires
-a matching probe for the selected target and an automatic or explicit protocol choice. The version/model are read again
-on the flash connection; a changed result requires review and reconfirmation.
-
-Automatic selection is deliberately limited to analyzed **RIOT Plus** versions:
-
-- **7.1.645:** `WSUP` URL command (proven on the original hardware 8.0.2 unit).
-- **7.1.503:** BLE JSON `state.rF` request, using the image's actual ESP
-  application descriptor version, `i:true`, and temporary URL. Proven complete
-  ESPHome install on hardware 8.0.1, confirmed by the operator.
-  The first attempt returned `OK` without downloading; one captured retry
-  downloaded the full image and rebooted. The first failure remains unexplained.
-  Wi-Fi command success does not establish authorization; this route has a
-  separate BLE access gate. Official provisioning was not needed on this unit.
-- Other versions/models: no automatic recommendation. Choose WSUP or legacy
-  state.rF manually after probing. This does not establish compatibility.
-
-The protocol selector also permits overriding a known version's recommendation.
-The confirmation shows the chosen protocol. A device rejection (for example
-`E01`) is displayed as an error and stops observation; no automatic fallback is
-sent. E01 can mean unsupported command, denied access, or invalid parameters,
-not conclusive firmware identification. Select another protocol and confirm a
-new attempt explicitly if desired.
-
-The probe selects a **transport**, not a firmware image, and does not prove
-hardware compatibility, OTA partition fit, authorization or network access.
-Both protocols can start a real install after explicit confirmation. An `OK`
-reply is not successful download/flash/boot. The flasher observes for 180 seconds
-and keeps the temporary URL valid for 300 seconds, matching the successful retry.
-Stock 503 has a 70-second startup delay and a 10-second queue quiet period;
-IP readiness/disconnection can delay processing further. No automatic retries,
-registration, reset, or auth-key writes are performed. Confirm ESPHome boot in
-Home Assistant after download. A reboot alone is not boot verification.
-
-Build with your own secrets, then serve the **application-only** binary from a
-computer on the same reachable LAN as the Hatch. This server uses that computer's
-Bluetooth through Bleak; the browser does not need Web Bluetooth.
-
-## Provision stock Wi-Fi only (no firmware image required)
-
-Start the server with the computer’s LAN IPv4 address, then open
-http://127.0.0.1:8000 **on that computer**:
-
-```sh
-.venv-flasher/bin/python flasher/server.py --advertise 192.168.1.20
-```
-
-Install the dependencies above first if needed. This mode needs no build or image;
-firmware buttons stay disabled. Nothing connects to BLE on server startup.
-Do not port-forward the server or expose its control endpoints over LAN.
-
-1. Physically identify the intended stock unit. Isolate other setup-mode units.
-   Hold the reset-arrows button for about 3 seconds until the screen says `on`;
-   that is the user-confirmed BLE-ready indicator. Do not factory reset.
-2. Click **Scan**, then explicitly select its BLE name and address. A matching
-   service is not identity proof; macOS BLE UUIDs are not label MAC addresses.
-3. Click **Scan Wi-Fi networks** and confirm the exact selected BLE target.
-   This sends no credentials and starts no firmware transfer.
-4. Choose the actual SSID returned by the device, or enter the exact stored SSID.
-   Enter the password in the password field. Click **Configure Wi-Fi…** and confirm
-   the target and SSID. The field clears when submitted, including failed requests.
-   Do not let your browser save the password. Passwords are not stored in browser
-   storage, server status, or event logs. The stock device stores the submitted
-   credentials; this is not a read-only operation.
-5. Stop and check the result. **Credentials accepted** means stock commands
-   returned success, not that Wi-Fi works. The device Wi-Fi report is separate;
-   a connected-looking status does not establish DHCP or LAN reachability.
-   Confirm the intended unit’s association/IP in the router and that it can reach
-   the exact **firmware download host:port shown in the dashboard** through
-   LAN/firewall policy. Restart the server with the current LAN address after the
-   Mac changes networks or IP. Different subnets need routing; same Wi-Fi is not
-   proof of reachability. A wrong password,
-   isolation, timeout, or ambiguous target is a reason to stop, not to flash.
-6. Firmware remains a separate explicit action. Only after independent network
-   verification, check that confirmation box, review the image hash and target,
-   and confirm **Install ESPHome** or **Restore stock**. Wi-Fi actions never flash.
-
-This experimental stock protocol sends WGS over UART and credentials as WSS then
-WSs over JSON. It does not clear registration, reset credentials first, reboot,
-or install certificates. Reply IDs are not established: serialized replies and
-command acceptance are not an independent association measurement. Passwords are
-sent over local HTTP to the local server and BLE to the stock unit, not through
-an authenticated application-layer encrypted channel. Keep this local tool private.
-
-## Fresh-device checklist
-
-1. Build a hardware-compatible private device YAML with a distinct hostname and
-   friendly name. Configure your own Wi-Fi and API/OTA credentials. Back up
-   configuration and secrets privately.
-2. Load its application-only image in the dashboard and review bytes/SHA-256.
-3. Put only the intended stock unit in BLE-ready mode, scan, explicitly select it,
-   and physically confirm its identity. Probe model, hardware and stock version.
-4. Scan Wi-Fi and configure the actual SSID/password if needed. Independently
-   verify IP/routing access to the displayed download host; BLE acceptance alone
-   is not Wi-Fi connectivity proof. Credentials never belong in notes or logs.
-5. Review protocol, image hash, OTA slot fit and recovery limits. Confirm install
-   separately. Neither loading an image nor configuring Wi-Fi starts a flash.
-6. Verify the intended hostname boots, authenticates in Home Assistant and
-   responds to controls. A full HTTP transfer or reboot is not sufficient.
-
-Use ESPHome native OTA for later updates, not this stock provisioning tool.
-If moving networks, verify new API/OTA access before removing the old path.
 
 ## Prepare an image
 
-Build your own hardware-compatible ESPHome configuration separately, using its
-required ESPHome version and dependencies. Supply the resulting
-`firmware.ota.bin`, not `firmware.factory.bin` or a full-flash backup. No Rest+
-configuration is included in this standalone tool; obtaining and reviewing one
-is a prerequisite for Install ESPHome, not for Wi-Fi setup.
+Needed for an install, not for Wi-Fi set-up.
 
-Never commit secrets or share the compiled binary: it embeds your credentials.
-Keep an encrypted backup of the YAML/secrets for future native ESPHome OTA updates.
+| Image | Where from |
+|---|---|
+| Release image, Rest+ and Rest | `hatch-rest.ota.bin` on the `firmware` branch. No Wi-Fi or keys inside; the Hatch is set up on its own page afterwards. Your own build: [Building and releasing](../docs/release.md). |
+| Original Home Assistant firmware, Rest only | build `esphome/hatch-rest.yaml` ([esphome/README.md](../esphome/README.md)) and use its `firmware.ota.bin`. Give the unit a distinct name. Wi-Fi can stay out of the image (any placeholder name in `secrets.yaml`): `improv.py` sends it after the install. An image with your Wi-Fi and keys inside is private: do not share or commit it. |
 
-## Load another device image without restarting
+## Run
 
-Build each device's application separately, with its own hostname/friendly name.
-In the dashboard, choose the resulting `firmware.ota.bin` and click **Load ESPHome
-image**. Loading validates the application image and updates its byte count and
-SHA-256; it never sends a device command. Factory/merged images are not suitable.
-The local endpoint accepts at most 8 MiB and refuses image changes during an
-operation. The image stays in memory only; select it again after a server restart.
-Do not share these binaries: they contain your Wi-Fi and API secrets.
+1. Find this computer's LAN IPv4 address, reachable from the Hatch: not localhost, a VPN address or an isolated
+   VLAN address. Allow inbound TCP 8000 from the Hatch.
+2. Start the server. Without `--esphome`, load an image in the dashboard before flashing.
 
-The server itself does not need to be rebuilt per device. `--esphome` is optional:
-start once for Wi-Fi setup, then load each compiled image through the dashboard.
-Selecting a file does **not** load it. A pending selection or failed upload blocks
-Install ESPHome until a load succeeds. The dashboard clears the picker only after
-the server confirms the upload and shows the server-loaded filename, bytes and
-SHA-256 in both the image panel and final confirmation. CLI-loaded images show
-their source path; uploaded names are labels, not proof of device compatibility.
-Always review the image hash, target probe, protocol and final confirmation.
+   ```sh
+   .venv-flasher/bin/python flasher/server.py --advertise 192.0.2.20 --esphome /path/to/firmware.ota.bin
+   ```
 
-After updating the flasher's Python source, stop and restart the running server,
-then reload the page. The HTML is read live but Python code is not: a newly loaded
-page can otherwise talk to an old backend with a previously cached image. Firmware
-actions are blocked unless the backend advertises the current upload/hash safety
-contract. The server rejects stale/missing image SHA-256 confirmations before
-starting any device operation.
+3. Open http://127.0.0.1:8000 on that computer and follow the steps. Nothing connects over Bluetooth at start-up.
+4. The page shows the address and port the Hatch fetches from. If the computer's address changes, restart the
+   server with the new one.
+5. Stop the server with Ctrl-C.
 
-Offline regression checks (no BLE/device access):
+The image is served on the LAN only through a temporary unguessable URL, after an explicit flash command, and
+the `--advertise` address is listened on only for as long as that URL lives.
+`server.py --help` lists every option.
+
+### Subnet check (Advanced)
+
+Enter the Hatch's IPv4 address (from your router) and a prefix length (default /24). On a different subnet the
+page asks once more before an install. Picking another Hatch clears both.
+
+## Give a stock Hatch Wi-Fi
+
+Needs no image, and never flashes.
+
+1. Put only the intended unit in pairing mode: hold the reset-arrows button about 3 seconds until the screen says
+   `on`. Do not factory reset.
+2. Press **Scan** and select the unit by Bluetooth name and address. On a Mac the address is a UUID, not the
+   label's MAC; the page then shows only the end of the Wi-Fi address, from the Bluetooth name. Scan reads GATT
+   services (Hatch may leave its WSUP service out of advertisements) and sends no update commands.
+3. In the Wi-Fi step press **Find networks**, choose the network or type its name, enter the password, press
+   **Send to the Hatch** and confirm. The stock Hatch stores the credentials.
+4. The page then shows what the Hatch reports (joined, not connected and why). Check in the router that it has an
+   address and can reach this computer.
+
+- WGS goes over UART; credentials go as WSS then WSs over JSON. The tool does not clear registration, reset
+  credentials, reboot or install certificates.
+- Passwords are not kept in browser storage, server status or event logs. They travel over local HTTP to the
+  server and over BLE to the Hatch, with no application-layer encryption.
+
+## Probe and route
+
+Selecting a scanned unit reads the standard BLE model, firmware and hardware characteristics and sends nothing
+else (**Read again** repeats it). The page shows the result as one of: ready to install (with the route), too old
+(update it in Hatch's app first), unknown version (the route to try: `state.rF` below 7.1.645, `WSUP` from it), or
+not a Rest / Rest+. Flashing needs that reading for the selected target and a route; **Advanced > Route** overrides
+the automatic one.
+Model and version are read again on the flash connection, and a changed result needs reconfirmation.
+
+- `state.rF` carries the image's ESP application descriptor version, `i:true` and the temporary URL, and has a
+  separate BLE access gate.
+- The probe selects a transport. It does not prove hardware compatibility, partition fit or network access.
+- A BLE `OK` means the command was accepted, not that the download, flash or boot succeeded. On 7.1.503 the first
+  attempt returned `OK` without downloading and a retry installed.
+- Progress counts bytes written to the HTTP connection, not flash completion.
+- A rejection (for example `E01`) stops observation, with no automatic fallback. `E01` can mean unsupported
+  command, denied access or invalid parameters. To retry, select another route and confirm again.
+- The flasher observes Bluetooth replies for 180 seconds. The temporary URL waits 300 seconds for the first
+  fetch, stays while bytes are moving, allows 60 seconds for another fetch after an interrupted one, and is gone
+  30 seconds after a complete download. Stock 7.1.503 has a 70-second start-up delay and a 10-second queue quiet
+  period.
+- No automatic retries, registration, reset or auth-key writes.
+
+## Install on a fresh device
+
+Steps: [Installing on a stock Hatch](../docs/install.md). Loading an image or configuring Wi-Fi never starts a
+flash; **Install** does, after a confirmation naming the Hatch, the route and the file with its SHA-256. The page
+follows the install from the server's `install` status (request sent, the Hatch's answer, the time fetch, the
+download, the restart, the outcome) and shows what to do when it does not go. Listening on Bluetooth ends once the
+download is complete (the Hatch restarts and leaves Bluetooth; leaving is given 10 seconds, as disconnecting from
+a unit that has gone can hang on Windows), and the install counts as done 20 seconds after the last byte.
+
+On the last step the page asks `GET /api/find?name=hatch-xxxxxx` every 3 seconds (loopback only, same Host rule as
+the other pages, refused with a foreign `Origin` or `Sec-Fetch-Site`). The server looks the name up with the
+system's resolver (`hatch-xxxxxx.local`, then `hatch-xxxxxx`, then `hatch-xxxxxx.lan`), asks each private IPv4
+address it gets for `/api/state` under that name, and reports the Hatch once the answer has a firmware version, a
+name ending in the same six digits and is not from its set-up network. One look at a time; none after it is found. Later
+updates go through the firmware's own updater or ESPHome's network update, not this tool.
+
+## After the install: Wi-Fi
+
+The release image opens its own set-up network: [Your Hatch](../docs/your-hatch.md).
+
+An image with Improv (the original Rest firmware) takes its Wi-Fi over Bluetooth:
+
+```sh
+.venv-flasher/bin/python flasher/improv.py AA:BB:CC:DD:EE:FF --secrets esphome/secrets.yaml
+```
+
+It reads `wifi_ssid` and `wifi_password` from that file (or asks), waits while you hold the Hatch's bottom button
+to authorise, and reports when the Hatch has joined. With `--wifi-secrets <file>` the flasher does this itself
+once the download has finished (not for the release image, which has no Improv: the flasher would wait four
+minutes for it). The credentials are never logged.
+
+## Load another image without restarting
+
+1. Under **Advanced > Firmware file** choose a `firmware.ota.bin` and press **Load**. Selecting a file does not
+   load it.
+2. Review the loaded filename, bytes and SHA-256, the probe and the route.
+
+- Loading validates the image and sends no device command. Refused within 64 KB of 3 MB, and during an
+  operation.
+- The image is held in memory only: load it again after a server restart.
+- A pending selection, a failed upload, or a stale or missing SHA-256 confirmation blocks **Install**.
+
+After updating the flasher's Python source, restart the server, then reload the page. Firmware actions are
+blocked unless the backend advertises the current upload/hash safety contract.
+
+## Tests
+
+Offline: fake BLE endpoints and synthetic images, no device.
 
 ```sh
 .venv-flasher/bin/python -m unittest discover -s flasher -p 'test_*.py'
 node flasher/test_dashboard.cjs
 ```
 
-## Run
+## Restore stock
 
-Replace the address below with this computer's LAN IPv4 address, reachable from
-Hatch. Do not use localhost, a VPN address or an isolated VLAN address. The dashboard
-shows the actual configured firmware download host and port; check it before each
-transfer. If this Mac changes networks or IP address, stop the server and restart
-it with the current LAN IPv4 address. Different subnets need working routing and
-firewall access. Sharing a Wi-Fi name does not prove the Hatch can reach the Mac.
-
-The dashboard also accepts an optional **operator-supplied target IPv4** and a
-configurable comparison prefix length. The default **/24 is an assumption**, not
-a discovered netmask. Use the prefix appropriate to your network. With no target
-IP the result is unknown. A different-subnet warning is advisory: acknowledge it
-(or confirm the warning when flashing) to proceed after checking routing and
-firewalls. Same-subnet output is not proof of reachability; the independent
-network-verification checkbox and final firmware confirmation remain required.
-Changing BLE target clears the target IP, restores /24, and clears acknowledgment.
-Changing IP, prefix, or server host/port invalidates the acknowledgment. Target
-IP/prefix edits take effect live without restarting the server; changing the
-server’s advertised address itself still requires restarting the server.
-
-```sh
-.venv-flasher/bin/python flasher/server.py \
-  --esphome /path/to/your/build/firmware.ota.bin \
-  --advertise 192.168.1.20
-```
-
-Open http://127.0.0.1:8000 on the same computer. Grant Bluetooth permission if
-asked. Allow inbound TCP 8000 from Hatch through the host/network firewall. Keep
-Hatch on stable power. Hold its reset-arrows button for about 3 seconds until the screen says `on`
-(BLE ready); do not factory reset. Click Scan, select the correct RIOT Plus device, provision Wi-Fi if needed, then independently verify network access. Check the
-verification box, choose Install ESPHome, review the image hash, and confirm. Scan reads candidate GATT services because Hatch may
-omit its WSUP service from advertisements. Scanning does not send update commands.
-
-Firmware is available on LAN only through a temporary unguessable URL after an
-explicit flash command; controls are localhost-only. Do not port-forward this
-server. Stop it with Ctrl-C after use. Python/Bleak OS support and network policies
-vary; the tested hardware and stock versions are listed above.
-
-Progress measures bytes written to the HTTP connection, **not flash completion**.
-BLE OK means command accepted, not successful update. Confirm independently that
-ESPHome appears in HA and authenticates with your key. Use your firmware
-configuration's native ESPHome OTA instructions for future updates, not this tool.
-
-## Limits and recovery
-
-This is experimental HBRESTPLUS2 support, not evidence that every Hatch model is
-compatible. Battery/charging, physical controls and sound loops need hardware
-validation. Do not flash a factory/merged image or an arbitrary stock revision.
-Know your target OTA slot capacity and recovery options before first flash.
-Stock WSUP can partially overwrite the inactive slot before rejecting oversized
-images. There is no verified full-flash backup or guaranteed rollback here.
-
-Optional `--stock /path/to/archived-stock-application.bin` enables Restore stock.
-It **only works while a WSUP-capable application is running**, not after ESPHome
-replaces it. This is not a bootloader recovery feature. UART/teardown may be needed
-if firmware cannot boot or connect. Stock binaries are not redistributed.
-
-The offline tests use fake BLE endpoints and synthetic images. They do not
-verify a real device's firmware compatibility, Wi-Fi connection, flash or boot.
+`--stock /path/to/archived-stock-application.bin` enables **Advanced > Restore stock**. It only works while
+a WSUP-capable application is running, not after ESPHome has replaced it; it is not a bootloader recovery. Stock
+binaries are not redistributed.

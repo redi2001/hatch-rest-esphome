@@ -32,12 +32,17 @@ class HatchDisplay : public Component, public uart::UARTDevice {
   /// Decimal points attach to the preceding glyph. Repeating the same input preserves its position.
   void show_scrolling_text(const std::string &text);
   /// Show HH:MM (or H:MM) with the colon.
-  void show_time(int hour, int minute, bool colon = true);
+  void show_time(int hour, int minute, bool colon = true, bool pad_hour = false);
   void clear() { this->print(""); }
   void set_colon(bool on);
   /// 0 = brightest, 15 = off.
   void set_brightness(uint8_t level);
   uint8_t get_brightness() const { return this->brightness_; }
+  /// The original firmware's own scale: 21 steps, 0 = dimmest (still lit), 20 = brightest. Its six lowest steps are
+  /// dimmer than anything set_brightness() can give.
+  void set_brightness_step(uint8_t step);
+  /// The step last set with set_brightness_step(), or -1 when set_brightness() was used since.
+  int get_brightness_step() const { return this->use_step_ ? this->step_ : -1; }
 
  protected:
   void set_segs_(const std::string &text);
@@ -58,11 +63,19 @@ class HatchDisplay : public Component, public uart::UARTDevice {
   uint8_t segs_[4]{0, 0, 0, 0};
   uint8_t misc_{0};
   uint8_t brightness_{4};
+  uint8_t step_{0};
+  bool use_step_{false};
   // Frames are queued and sent from loop(), at most one per FRAME_GAP_MS: the display MCU drops a frame that
   // follows another too closely. Only the latest digits / brightness are sent.
   bool digits_dirty_{false};
   bool brightness_dirty_{false};
+  bool last_was_digits_{false};  // the kind of the last frame sent: when both wait, the other kind goes next
   uint32_t last_frame_ms_{0};
+  // The link to the display is one way: a frame it lost (it drops one that comes too soon after another, and a
+  // line can glitch) is not known of. What is shown is therefore sent again now and then, the same as it is: a lost
+  // brightness frame left the clock dark until the level next changed (blind-spot map, row 8).
+  uint32_t last_brightness_ms_{0}, last_digits_ms_{0};
+  bool brightness_sent_{false}, digits_sent_{false};
   bool scrolling_text_{false};
   std::string scroll_text_;
   ScrollState scroll_;

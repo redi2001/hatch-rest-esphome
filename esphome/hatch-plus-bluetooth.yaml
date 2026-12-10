@@ -1,0 +1,68 @@
+# Bluetooth-speaker mode for the Rest and Rest+ 2nd gen: a package to put on top of hatch-release.yaml (see
+# hatch-release-bluetooth.yaml) or of hatch-plus-example.yaml with the web page package.
+#
+#   packages:
+#     hatch: !include hatch-release.yaml
+#     bluetooth: !include hatch-plus-bluetooth.yaml
+#   substitutions:
+#     bluetooth_name: "Nursery Hatch"     # the name a phone sees
+#
+# Three quick presses of the bottom button (the two arrows) restart the Hatch as a Bluetooth speaker with Wi-Fi off
+# (the clock shows bLUE); three presses again, a power cut, a crash or the timeout bring the normal firmware back
+# (the clock shows HOME). Home Assistant has a button for the way in as well. Child Lock blocks the presses.
+# Bluetooth mode lasts for one start only (components/hatch_bluetooth/mode.h), and while it lasts nothing else uses
+# the radio: travel mode's looks for home, its page network and the set-up network stand still (hatch_web's
+# radio_taken), a firmware on trial waits, and the nightly update does not look.
+substitutions:
+  bluetooth_name: Hatch
+  # Bluetooth mode ends by itself after this long (0s: it stays until the presses or a restart).
+  bluetooth_timeout: 30min
+external_components:
+- source:
+    type: local
+    path: components
+  components:
+  - hatch_bluetooth
+esphome:
+  on_boot:
+  # After everything is set up, before the first loop: in Bluetooth mode the page component leaves the radio alone.
+  - priority: -100
+    then:
+    - lambda: |-
+        if (id(hatch_bt).is_bluetooth()) id(hatch_web_page).set_radio_taken(true);
+hatch_bluetooth:
+  id: hatch_bt
+  name: ${bluetooth_name}
+  timeout: ${bluetooth_timeout}
+  show_titles: true
+  show_text: |-
+    if (text.size() > 4) id(clock_display).show_scrolling_text_once(text);
+    else id(clock_display).show_text_overlay(text, 3000);
+media_source:
+- platform: hatch_bluetooth
+  id: bluetooth_source
+media_player:
+- id: !extend player
+  media_pipeline:
+    sources:
+    - bluetooth_source
+binary_sensor:
+- id: !extend btn_bottom
+  on_multi_click:
+  - timing:
+    - ON for at most 0.6s
+    - OFF for at most 0.5s
+    - ON for at most 0.6s
+    - OFF for at most 0.5s
+    - ON for at most 0.6s
+    - OFF for at least 0.3s
+    then:
+    - lambda: |-
+        if (!id(hatch_controller).get_child_lock()) id(hatch_bt).switch_mode();
+button:
+- platform: template
+  name: Bluetooth Speaker
+  icon: mdi:bluetooth-audio
+  entity_category: config
+  on_press:
+  - lambda: id(hatch_bt).switch_mode();

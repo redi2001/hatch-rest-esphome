@@ -1,0 +1,9 @@
+# The release image with Bluetooth-speaker mode on top (hatch-plus-bluetooth.yaml): about 450 KB bigger, and in normal
+# mode the same firmware with about 38 KB less free memory. Its own build, for trying the mode on one Hatch: it is not
+# what the update channels carry, so a Hatch running it goes back to the plain release at its next update.
+packages:
+  hatch: !include hatch-release.yaml
+  bluetooth: !include hatch-plus-bluetooth.yaml
+esphome:
+  # Its own build folder: the release build next to it is not rebuilt from nothing each time this one is.
+  build_path: build/hatch-bt

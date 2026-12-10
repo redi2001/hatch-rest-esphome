@@ -17,7 +17,7 @@ def adversarial_binary(tmp_path_factory):
     exe = tmp_path_factory.mktemp("scene_adversarial") / "scene_adversarial_test"
     subprocess.run([compiler, "-std=c++17", "-Wall", "-Wextra", "-Werror", "-DUSE_HATCH_PLUS_PRESETS",
                     "-I", str(host), "-I", str(component),
-                    str(host / "scene_adversarial_test.cpp"), str(component / "hatch_plus.cpp"),
+                    str(host / "scene_adversarial_test.cpp"), *sorted(str(source) for source in component.glob("*.cpp")),
                     "-o", str(exe)], check=True)
     return exe
 

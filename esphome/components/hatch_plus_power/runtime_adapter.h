@@ -82,7 +82,14 @@ class PowerRuntime : public ShutdownTransport {
   uint32_t inactive_adc_to_voltage(uint32_t value) { return calibrate(value); }
   int find_receiver() { return wireless_.find_receiver(); }
   int receiver_status() { return wireless_.receiver_status(); }
-  int temperature() { return wireless_.temperature(); }
+  // A failed read comes back negative; the charge logic cuts it to a byte (252 or 253) and so counts it as hot.
+  // Counted here so that a bus fault can be told from heat.
+  int temperature() {
+    const int value = wireless_.temperature();
+    if (value < 0) temperature_failures_++;
+    return value;
+  }
+  uint32_t temperature_failures() const { return temperature_failures_; }
   int clear_receiver_bits(uint8_t reg, uint8_t mask) { return wireless_.clear_receiver_bits(reg, mask); }
   int set_receiver_voltage(double volts) { return wireless_.set_receiver_voltage(volts); }
   int app_lock() { return app_.lock(); }
@@ -97,6 +104,7 @@ class PowerRuntime : public ShutdownTransport {
     value = result; return 0;
   }
   void display(bool reset) override { app_.display(reset); }
+  void power_button_held() override { app_.power_button_held(); }
   void prepare() override { app_.prepare(); }
   void state_shutdown(unsigned reason) override { app_.state_shutdown(reason); }
   void drain_logs() override { app_.drain_logs(); }
@@ -121,5 +129,6 @@ class PowerRuntime : public ShutdownTransport {
   PowerControllerResult last_result_{};
   bool has_report_{false};
   uint32_t last_report_tick_{0};
+  uint32_t temperature_failures_{0};
 };
 }  // namespace esphome::hatch_plus_power

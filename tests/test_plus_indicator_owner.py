@@ -22,6 +22,8 @@ def test_indicator_owner(tmp_path):
 #define ESP_LOGW(...) ((void)0)
 #include <cassert>
 #include <cmath>
+#include <functional>
+#include <vector>
 #include "esphome/components/hatch_plus_power/register_transport.h"
 #include "esphome/components/hatch_plus_power/greenpak_boot_controller.h"
 using namespace esphome::hatch_plus_power;
@@ -46,6 +48,7 @@ class HatchPlusPower {
  bool indicator_blank_failed_=false;
  bool allow_control_=true,stopped_=false,preparing_=false,failed=false;
  unsigned found_=0; Bus *bus_;Runtime *runtime_;
+ std::vector<std::function<void()>> before_power_off_; // what is put away before the power goes (the card)
  bool is_failed() const{return failed;}
  READY
  bool set_indicator(uint8_t,uint8_t);
@@ -67,7 +70,11 @@ int main(){
  owner.preparing_=true;
  for(auto &b:bus.bytes)b=0xa5;
  uint8_t before[256];for(unsigned i=0;i<256;i++)before[i]=bus.bytes[i];
- assert(owner.prepare_power_off());
+ // What must be put away first is called before anything is written to the power chip, on every try.
+ unsigned put_away=0,writes_seen=99;
+ owner.before_power_off_.push_back([&]{put_away++;writes_seen=bus.writes;});
+ const unsigned writes_before=bus.writes;
+ assert(owner.prepare_power_off()&&put_away==1&&writes_seen==writes_before);
  for(unsigned bit=0;bit<2048;bit++){
   bool expected=bool((before[bit/8]>>(bit%8))&1);
   // Stock OFF code is 0x11 (0x00 is green), applied independently to all three fields.
