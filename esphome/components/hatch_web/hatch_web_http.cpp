@@ -43,7 +43,8 @@ static bool on_own_network(AsyncWebServerRequest *request) {
 }
 // An answer with the status it is meant to have. (The web server's own send() knows a handful of statuses and
 // sends every other one as 500.)
-static void send_reply(AsyncWebServerRequest *request, int status, const char *body, const char *type = "application/json") {
+static void send_reply(AsyncWebServerRequest *request, int status, const char *body, size_t length, const char *type = nullptr) {
+  if (type == nullptr) type = "application/json";
   const char *line = "500 Internal Server Error";
   switch (status) {
     case 200: line = "200 OK"; break;
@@ -58,8 +59,9 @@ static void send_reply(AsyncWebServerRequest *request, int status, const char *b
   httpd_req_t *raw = *request;
   httpd_resp_set_status(raw, line);
   httpd_resp_set_type(raw, type);
-  httpd_resp_send(raw, body, HTTPD_RESP_USE_STRLEN);
+  httpd_resp_send(raw, body, static_cast<ssize_t>(length));
 }
+static void send_reply(AsyncWebServerRequest *request, const Reply &reply) { send_reply(request, reply.status, reply.body.data(), reply.body.size(), reply.type); }
 // The page as this firmware has it, for a browser that already holds a copy: "the one you have".
 static const char PAGE_TAG[] = "\"" HATCH_PAGE_ETAG "\"";
 
@@ -184,7 +186,7 @@ void HatchWeb::answer_upload_(AsyncWebServerRequest *request) {
     this->up_stack_left_ = static_cast<uint32_t>(uxTaskGetStackHighWaterMark(nullptr)) | 1u;
   }
   this->up_reply_ = Reply{};
-  send_reply(request, reply.status, reply.body.c_str());
+  send_reply(request, reply);
 }
 
 bool HatchWeb::canHandle(AsyncWebServerRequest *request) const {
@@ -237,12 +239,12 @@ void HatchWeb::handleRequest(AsyncWebServerRequest *request) {
       break;
     case Auth::WRONG_HOST:
       // Asked for under a name that is not the Hatch's: some other site's page, pointed here.
-      if (root) send_reply(request, 403, "Open the Hatch by its own address.", "text/plain");
-      else send_reply(request, 403, "{\"ok\":false,\"error\":\"Open the Hatch by its own address\"}");
+      if (root) send_reply(request, 403, "Open the Hatch by its own address.", sizeof("Open the Hatch by its own address.") - 1, "text/plain");
+      else send_reply(request, 403, "{\"ok\":false,\"error\":\"Open the Hatch by its own address\"}", sizeof("{\"ok\":false,\"error\":\"Open the Hatch by its own address\"}") - 1);
       return;
     case Auth::SET_UP_NETWORK_FIRST:
-      if (root) send_reply(request, 403, "Open the Hatch setup network to set its browser password.", "text/plain");
-      else send_reply(request, 403, "{\"ok\":false,\"error\":\"Open the Hatch setup network first\"}");
+      if (root) send_reply(request, 403, "Open the Hatch setup network to set its browser password.", sizeof("Open the Hatch setup network to set its browser password.") - 1, "text/plain");
+      else send_reply(request, 403, "{\"ok\":false,\"error\":\"Open the Hatch setup network first\"}", sizeof("{\"ok\":false,\"error\":\"Open the Hatch setup network first\"}") - 1);
       return;
     case Auth::SIGN_IN:
 #ifdef USE_WEBSERVER_AUTH
@@ -277,18 +279,18 @@ void HatchWeb::handleRequest(AsyncWebServerRequest *request) {
     // but not this content type without the Hatch agreeing first (which it never does).
     const auto type = request->get_header("Content-Type");
     if (!type.has_value() || !internal::json_content_type(*type)) {
-      send_reply(request, 415, "{\"ok\":false,\"error\":\"Send JSON\"}");
+      send_reply(request, 415, "{\"ok\":false,\"error\":\"Send JSON\"}", sizeof("{\"ok\":false,\"error\":\"Send JSON\"}") - 1);
       return;
     }
     if (too_long) {
-      send_reply(request, 400, "{\"ok\":false,\"error\":\"That request is too long\"}");
+      send_reply(request, 400, "{\"ok\":false,\"error\":\"That request is too long\"}", sizeof("{\"ok\":false,\"error\":\"That request is too long\"}") - 1);
       return;
     }
     ask.body = std::move(body);
   }
   // To the main loop and back: nothing of the Hatch is touched on this task.
   const Reply reply = this->ask_(std::move(ask));
-  send_reply(request, reply.status, reply.body.c_str());
+  send_reply(request, reply);
 }
 
 }  // namespace esphome::hatch_web

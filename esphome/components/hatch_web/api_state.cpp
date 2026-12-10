@@ -207,12 +207,13 @@ Reply Api::items_() {
   doc["sched_room"] = ring::free_entry(st.schedules) >= 0 && ring::free_slot_above(st, r) >= 0;
   return internal::json(doc);
 }
-// The favourites Hatch's own app saved on the card, as the JSON text they are: the page reads them and offers them
-// for the touch ring. 404 with the reason where there is none.
+// The routines and the top ring's order that the original firmware kept on the card (its RDL_data.ini), byte for
+// byte: a binary file, so its kind says so. 404 with the reason where there is none.
 Reply Api::stock_() {
   Reply reply;
   const std::string why = dev_.stock_favorites(reply.body);
   if (!why.empty()) return internal::fail(why.c_str(), 404);
+  reply.type = "application/octet-stream";
   return reply;
 }
 Reply Api::recent_() {

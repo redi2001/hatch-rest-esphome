@@ -282,6 +282,7 @@ struct Request {
 };
 struct Reply {
   int status{200};
-  std::string body;
+  std::string body;           // sent by its length: it may hold any bytes
+  const char *type{nullptr};  // its kind where it is not JSON
 };
 }  // namespace esphome::hatch_web

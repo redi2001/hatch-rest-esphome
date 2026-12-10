@@ -647,6 +647,11 @@ int main() {
     r.get("/api/stock"); assert(r.status == 404 && std::string(r.doc["error"] | "").find("no favourites") != std::string::npos);
     r.dev.stock_text = R"({"favorites":[2,5],"routines":[{"id":2}]})";
     assert(r.get("/api/stock")["favorites"][1] == 5 && r.status == 200);
+    // The file is binary and begins with zero bytes: every byte of it is handed over, and its kind says it is no JSON
+    // (2026.12.42 to .48 sent a reply as far as its first zero byte: one byte of this file).
+    r.dev.stock_text = std::string("\x08\x00\x00\x00" "7.1.650\x00" "\x02\x00\x00\x00rest", 20);
+    { const auto raw = r.api.handle(Request{false, "/api/stock", "", "", false});
+      assert(raw.status == 200 && raw.body.size() == 20 && raw.body == r.dev.stock_text && raw.type != nullptr && std::string(raw.type) == "application/octet-stream"); }
     r.dev.stock_text.clear();
     auto &rec = r.get("/api/recent");
     assert(rec["recent"][0]["what"] == std::string("Turned off") && rec["recent"][0]["who"] == std::string("a button") && rec["recent"][0]["at"] == 1795000000);
