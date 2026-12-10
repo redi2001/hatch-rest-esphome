@@ -1,7 +1,8 @@
 # Questions
 
 **Which Hatches does it run on?**
-The Rest+ (2nd gen, HBRESTPLUS2) and the Rest (2nd gen, HBREST2). One image serves both.
+The Rest+ (2nd gen, HBRESTPLUS2) and the Rest (2nd gen, HBREST2), on stock firmware 7.1.503 or newer. One image
+serves both. The others: [other Hatch models](#other-hatch-models).
 
 **Do I have to open it?**
 No. It installs over Bluetooth and Wi-Fi from a computer: [Installing on a stock Hatch](install.md).
@@ -10,11 +11,32 @@ No. It installs over Bluetooth and Wi-Fi from a computer: [Installing on a stock
 No. The Hatch has its own page and keeps its favourites and schedules itself. Home Assistant is there if you want
 it.
 
+**Do I need the Home Assistant card?**
+No. In Home Assistant the Hatch is an ESPHome device: a light, a media player, switches, sensors and actions
+(`favorite_play` starts a saved favourite by its number). The card puts the touch ring's and the schedules' editors
+on a dashboard; the Hatch's own page has the same.
+
+**Does it play from Music Assistant?**
+Yes. A Sendspin player is built in: Music Assistant finds the Hatch by itself, and Spotify, AirPlay and web radio
+play through it.
+
 **Does the Hatch app still work with it?**
-No. The Hatch leaves Hatch's account and cloud for good.
+No. With this firmware on it the Hatch is out of Hatch's account and cloud.
+
+**Can I go back to Hatch's firmware?**
+Hatch's own recovery software stays on the Hatch, and Hatch's recovery reset starts it: it downloads Hatch's firmware
+over Wi-Fi and installs it. Hatch's steps: [Rest](https://help.hatch.co/hc/en-us/articles/24146143040663-How-to-perform-a-recovery-reset),
+[Rest+](https://help.hatch.co/hc/en-us/articles/24146136117015-How-to-Perform-a-Recovery-Reset). The reset is the
+bottom (two-arrows) button held down while the Hatch powers up, so keep off that button at a start unless you mean
+it. A [serial backup](serial-flashing.md) made before the install puts back exactly what was there; it means opening
+the Hatch. Where this stands: [not done yet](#not-done-yet).
 
 **Do the sounds stay?**
 Yes. What is on the Hatch's card stays there and shows in the list.
+
+**Do my favourites from Hatch's app come along?**
+Yes, from 2026.12.50: Settings, Sound and buttons, Hatch app favourites, Read, then Add. Each favourite's colors,
+sounds and volumes come over, up to three steps. Schedules are set up again on the Hatch's page.
 
 **Does it need the internet?**
 Only for updates and for music or radio from the web. Light, card sounds, schedules and the clock run without it.
@@ -50,6 +72,15 @@ You are on the Hatch's own network. Press the two-arrows button twice (in travel
 Browsers allow the microphone only on https pages, and the Hatch's page is plain http. Record from the Home
 Assistant card, or send a voice memo from your phone's files.
 
+**The battery no longer holds a charge.**
+The Hatch works as long as it stays plugged in. The battery is one cylindrical 3.7 V lithium-ion cell on a three-wire
+plug: [Your Hatch](your-hatch.md).
+
+**Settings, About says "Hatch's own certificate: Not on this Hatch".**
+Versions before 2026.12.48 erased what Hatch's firmware had saved on the Hatch, the certificate that names it to
+Hatch's cloud among it. From 2026.12.48 all of that is left alone and About says "Kept". This firmware does not use
+it.
+
 **Is the battery level exact?**
 On battery it uses the original firmware's scale from the battery's voltage, in steps of 5. While charging it is an
 estimate that rises with time and reads 100 only when charging has finished.
@@ -65,9 +96,18 @@ version the flasher showed.
 
 | | Where it stands |
 |---|---|
-| A way back to Hatch's firmware | not worked out; only a serial full-flash backup restores stock |
-| Bluetooth speaker | written, not run on a Hatch |
+| Going back to Hatch's app | Hatch's recovery reset puts Hatch's firmware back; setting the Hatch up in Hatch's app after it is not confirmed yet |
+| Bluetooth speaker | a build of its own runs on a test Hatch; not paired with a phone yet, not in the release |
 | An installer that needs no Python | not started |
 | Shake gestures | switched off |
 | Recording on the Hatch's own page | browsers need https for the microphone; the page is http |
-| Other Hatch models | not looked at |
+
+## Other Hatch models
+
+| Model | |
+|---|---|
+| Rest (1st gen) | No. It has Bluetooth only, no Wi-Fi |
+| Rest+ (1st gen, HBRESTPLUS) | Not supported. Its stock firmware is another family (3.1.x) and has not been looked into |
+| Restore 2, Restore 3 | Not supported. Their stock firmware takes an update the same way, but the board is another one, with two processors: it needs a firmware of its own |
+| Rest Mini | Not supported. Its stock firmware (6.1.158) has no way in over Bluetooth |
+| Another one | The flasher's **Find** step only reads: it names the model and its stock version. [Report what it shows](https://github.com/redi2001/hatch-rest-esphome/issues/new/choose) |

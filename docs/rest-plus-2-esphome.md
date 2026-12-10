@@ -129,7 +129,7 @@ Package `hatch-plus-web.yaml`: [web-page.md](web-page.md).
 
 | | |
 |---|---|
-| **Light Effect** (select) | None, Rainbow, Candle, Ocean, Breathing or With the sound (brightness follows whatever plays, depth by **Pulse Strength**); one plays at a time. The **Rainbow** switch is on while the rainbow is the one |
+| **Light Effect** (select) | None, Rainbow, Candle, Ocean, Breathing, Aurora, Sunset, Twinkle or With the sound (brightness follows whatever plays, depth by **Pulse Strength**); one plays at a time. The **Rainbow** switch is on while the rainbow is the one |
 | **Time Zone** (text sensor, diagnostic) | the timezone in use and where it came from: [Timezone](web-page.md#timezone) |
 | **Schedule Decision** (text sensor) | what became of each schedule whose minute came: [the list](web-page.md#with-home-assistant) |
 | **Routine Step** (sensor) | the step of the routine that is on, -1 for none |
