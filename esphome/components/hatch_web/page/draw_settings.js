@@ -44,8 +44,7 @@ function more() {
       ${s.browser_password ? `<div class="line"><span class="two">Page password<small>${s.has_password ? "Sign in as hatch" : "None"}</small></span><button class="small" data-a="password-open">${s.has_password ? "Change" : "Set"}</button>${s.has_password && !s.first_login ? '<button class="small" data-a="password-clear">Remove</button>' : ""}</div>` : ""}</section>`;
   if (S.set === "about") return `<section>${health(s)}<dl class="kv"><dt>Power</dt><dd>${power}</dd>${pw && pw.more ? `<dt>Charging</dt><dd>${pw.more}</dd>` : ""}
       <dt>Running for</dt><dd>${s.up >= 86400 ? `${Math.floor(s.up / 86400)} d ` : ""}${Math.floor((s.up % 86400) / 3600)} h ${Math.floor((s.up % 3600) / 60)} min</dd><dt>Firmware</dt><dd>${esc(s.fw)}</dd>
-      ${S.about?.update_password_in_ha ? "<dt>Update password</dt><dd>Shown in Home Assistant</dd>" : ""}
-      ${S.about && S.about.stock_identity !== undefined ? `<dt>Hatch's own certificate</dt><dd>${S.about.stock_identity ? "Kept" : "Not on this Hatch"}</dd>` : ""}</dl></section>`;
+      ${S.about?.update_password_in_ha ? "<dt>Update password</dt><dd>Shown in Home Assistant</dd>" : ""}</dl></section>`;
   if (S.set === "recent") return `<section>${recentList()}<button class="ghost wide" data-a="recent">${S.recent ? "Refresh" : "Show what happened lately"}</button></section>`;
   const h = s.health || {}, bad = ["card", "amp", "stuck", "reconnecting"].filter((k) => h[k]).length;
   const now = { clock: [s.clock.show ? (c.clock_24h ? "24-hour" : "12-hour") : "Off", z].join(" · "), lock: s.lock ? "Locked" : c.child_lock.mode ? RULE.child_lock[c.child_lock.mode] : "Off",
