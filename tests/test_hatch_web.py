@@ -518,8 +518,18 @@ def test_the_page_in_a_browser(tmp_path):
     json_library()   # (the simulator is built from the firmware's sources: skips when that cannot be done)
     env = dict(os.environ, PW_FROM=str(home), CHROMIUM=browser, OUT=str(tmp_path) + "/")
     done = subprocess.run([node, str(ROOT / "tests/browser/hatch_web_page.mjs")], env=env, capture_output=True, text=True, timeout=900)
-    failed = [line for line in done.stdout.splitlines() if "FAIL" in line]
-    assert done.returncode == 0 and "ALL OK" in done.stdout, "\n".join(failed) or (done.stdout[-1500:] + done.stderr[-1500:])
+    # The run goes in named sections and goes on after one that failed: the sections that failed are named first (the
+    # first of them is the one to look at: they share the pretend Hatch), then each check that failed under its section.
+    out, table, failed, here = done.stdout.splitlines(), [], [], ""
+    for line in out[out.index("== sections") + 1:] if "== sections" in out else []:
+        if line.startswith("  FAILED"):
+            table.append(line.strip())
+    for line in out:
+        if line.startswith("== "):
+            here = line
+        elif "FAIL" in line and not line.startswith("  FAILED"):
+            failed.append(f"{here[3:60]}: {line.strip()}")
+    assert done.returncode == 0 and "ALL OK" in done.stdout, "\n".join(table + failed) or (done.stdout[-1500:] + done.stderr[-1500:])
 
 
 def test_the_original_firmwares_certificate_is_never_erased():

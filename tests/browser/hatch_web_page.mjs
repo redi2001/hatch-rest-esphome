@@ -33,7 +33,26 @@ p.on('pageerror', (e) => errs.push(String(e).slice(0, 300)));
 // A refused request is logged by the browser as a failed load: the test provokes one on purpose.
 p.on('console', (m) => { if (m.type() === 'error' && !/favicon|Failed to load resource/.test(m.text())) errs.push('console: ' + m.text().slice(0, 200)); });
 const txt = (sel = '.scroll') => p.locator(sel).innerText();
-const tap = async (sel, opt) => { await p.locator(sel).first().click(opt); await sleep(350); };
+// After a press the page asks the Hatch and draws the answer. That is waited for, not a fixed time: until a request
+// the page made since has been answered and none is out (twice in a row), then a frame drawn; where the press asks
+// the Hatch nothing, 120 ms; `most` at the longest. (It was 350 ms after every press and half a second after most
+// saves: over a minute of the run.)
+let out = 0, asked = 0;
+const mine = (r) => r.url().startsWith(base + '/api/');
+p.on('request', (r) => { if (mine(r)) { out++; asked++; } });
+p.on('requestfinished', (r) => { if (mine(r)) out = Math.max(0, out - 1); });
+p.on('requestfailed', (r) => { if (mine(r)) out = Math.max(0, out - 1); });
+const settle = async (most = 350, since = asked) => {
+  const from = Date.now();
+  for (let quiet = 0; Date.now() - from < most;) {
+    await sleep(25);
+    const waited = Date.now() - from;
+    quiet = out === 0 && (asked !== since || waited >= 120) ? quiet + 1 : 0;
+    if (quiet >= 2) break;
+  }
+  await p.evaluate(() => new Promise((done) => requestAnimationFrame(() => done()))).catch(() => {});
+};
+const tap = async (sel, opt) => { const since = asked; await p.locator(sel).first().click(opt); await settle(350, since); };
 // The page looks at the Hatch every 2.5 s by itself (the wait at the start of this test sees that it does). Where a
 // step only needs the page to have looked once more, it is asked to look now and the answer is waited for.
 const look = async () => { await p.evaluate(() => poll()); await sleep(250); };
@@ -42,9 +61,25 @@ const type = async (sel, v) => { await p.locator(sel).fill(v); await sleep(150);
 const doOp = (body) => fetch(base + '/api/do', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).then((r) => r.json());
 const overflow = () => p.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1);
 
-try {
-  await p.goto(base + '/', { waitUntil: 'networkidle' }); await sleep(600);
-  // ---- first look: an empty Hatch that does not know where it is ----
+// The run goes in sections. Each is timed. One that throws (a button that is not there, a wait that runs out) is told
+// as failed under its name with a picture of the screen, and the run goes on with the next: one broken step does not
+// hide what the sections after it have to say. (They share the pretend Hatch, so a section that stopped half-way can
+// make a later one fail too: the first one listed is the one to look at.)
+const sections = [];
+let s, it, l;   // the state, the lists and the simulator's log as last read: every section reads them afresh
+p.setDefaultTimeout(10000);
+const section = async (name, run) => {
+  const from = Date.now(), had = bad;
+  console.log('== ' + name);
+  try { await run(); } catch (e) {
+    console.log('  FAIL this section stopped: ' + String(e).split('\n')[0].slice(0, 300)); bad++;
+    await p.screenshot({ path: OUT + `web-stopped-${sections.length}.png` }).catch(() => {});
+  }
+  sections.push([name, bad - had, Date.now() - from]);
+};
+
+await p.goto(base + '/', { waitUntil: 'networkidle' }); await sleep(600);
+await section('first look: an empty Hatch that does not know where it is', async () => {
   ok(/^Off$/.test((await txt('.top .st')).trim()) && /Nothing on the touch ring yet/.test(await txt()), 'a new Hatch: off (the top row says so), an empty touch ring');
   await sleep(3000);
   ok(!/needs to know where it is/.test(await txt()) && (await state()).time.zone === 'Central (Chicago)', 'its timezone came from this browser by itself', JSON.stringify((await state()).time));
@@ -52,12 +87,12 @@ try {
   ok(!(await overflow()), 'nothing runs off the side');
   await p.screenshot({ path: OUT + `web-first-${W}.png` });
   await tap('[data-a="tab"][data-v="more"] >> nth=0'); await tap('[data-a="set"][data-v="clock"]');
-  let s = await state();
+  s = await state();
   ok(s.time.zone === 'Central (Chicago)' && s.time.zone_from === 'browser' && (await log()).includes('zone Central (Chicago) (browser)'), 'it is set on the Hatch without a tap, as the phone\'s own', JSON.stringify(s.time));
   ok(/From the phone it was set up with/.test(await txt('#zone-from')) && !(await p.locator('select[data-k="zone"] option[value="@auto"]').count()), 'and the page says where it came from');
-  await sleep(400);
+  await settle(400);
   ok(!/needs to know where it is/.test(await txt()) && !(await p.locator('[data-a="zonehere"]').count()), 'and the prompt is gone');
-  await p.locator('select[data-k="zone"]').selectOption('Sydney, Melbourne'); await sleep(500);
+  await p.locator('select[data-k="zone"]').selectOption('Sydney, Melbourne'); await settle(500);
   s = await state(); ok(s.time.zone === 'Sydney, Melbourne' && s.time.zone_from === 'page' && /^Chosen here$/.test((await txt('#zone-from')).trim()), 'another one can be picked from the list', JSON.stringify(s.time));
   await tap('.top [data-a="set"]');
   await type('input[data-k="label"]', "Emma's Hatch"); await p.locator('input[data-k="label"]').blur(); await sleep(700);
@@ -86,7 +121,8 @@ try {
   await tap('[data-a="address"]'); ok((await log()).includes('address'), 'the address can be shown on the Hatch\'s clock');
   await p.screenshot({ path: OUT + `web-settings-${W}.png`, fullPage: false });
 
-  // ---- a touch ring item ----
+});
+await section('a touch ring item', async () => {
   await tap('[data-a="tab"][data-v="home"]'); await tap('[data-a="addring"]');
   ok((await txt('.top')).trim() === 'New touch ring item' && await p.locator('footer [data-a="e-save"]').count() === 1, 'the editor opens with Save and Cancel');
   await tap('[data-a="e-save"]'); ok(/Give it a name/.test(await txt('#over')), 'it will not save without a name');
@@ -103,17 +139,18 @@ try {
   ok(/Light 20% · Ocean 16%/.test(await p.locator('.steph .sub').innerText()), 'the summary reads "Light 20% · Ocean 16%"', await p.locator('.steph .sub').innerText());
   await p.screenshot({ path: OUT + `web-editor-${W}.png` });
   await tap('[data-a="e-try"]');
-  let l = await log(); ok(l.includes('light') && l.some((x) => /^play .*Crashing_Ocean/.test(x)), '"Try it" shows the light and plays the sound on the Hatch');
-  await tap('[data-a="e-save"]'); await sleep(500);
-  let it = await items();
+  l = await log(); ok(l.includes('light') && l.some((x) => /^play .*Crashing_Ocean/.test(x)), '"Try it" shows the light and plays the sound on the Hatch');
+  await tap('[data-a="e-save"]'); await settle(500);
+  it = await items();
   ok(it.ring.length === 1 && it.ring[0].name === 'Bedtime' && it.ring[0].b === 20 && it.ring[0].vol === 16 && it.ring[0].rgbw[2] === 255 && /Crashing_Ocean/.test(it.ring[0].uri), 'Save writes it to the Hatch', JSON.stringify(it.ring[0]).slice(0, 130));
   ok(/Bedtime/.test(await txt()) && /Light 20% · Ocean 16%/.test(await txt()) && !(await p.locator('footer').count()), 'and it is on the list');
-  await simSet('log'); await tap('[data-a="off"]'); await sleep(400);
-  await tap('.card [data-a="play"]'); await sleep(500);
+  await simSet('log'); await tap('[data-a="off"]'); await settle(400);
+  await tap('.card [data-a="play"]'); await settle(500);
   s = await state(); ok(s.fav === 0 && s.light.on && s.sound.state === 'playing' && (await p.locator('.card.cur').count()) === 1, 'a tap on it plays it, and it is marked as the one playing');
   ok(/Light on 20%/.test(await txt('.now')) && /Ocean 16%/.test(await txt('.now')), 'the top row says what is on', (await txt('.now')).replace(/\n/g, ' | ').slice(0, 60));
 
-  // ---- a press shows what it does at once, before the Hatch answers; a refusal puts it back ----
+});
+await section('a press shows what it does at once, before the Hatch answers; a refusal puts it back', async () => {
   await simSet('slow?ms=1200');
   await p.locator('[data-a="off"]').click(); await sleep(250);
   s = await state(); ok(/^Off$/.test((await txt('.top .st')).trim()) && s.light.on && s.sound.state === 'playing', '"Turn off" shows off at once, before the Hatch has answered');
@@ -129,7 +166,8 @@ try {
   ok(/Light on 20%/.test(await txt('.now')) && /Ocean 16%/.test(await txt('.now')) && /Refused for the test/.test(await txt('#over')) && (await state()).light.on, 'refused: the reason, and the page shows what is on again');
   await simSet('slow?ms=0');
 
-  // ---- Play ----
+});
+await section('Play', async () => {
   await tap('.top .tt');
   ok(await p.locator('.tabs button.on').getAttribute('data-v') === 'play' && await p.locator('.seg button.on').getAttribute('data-v') === 'sound', 'the top row opens Play on Sound');
   await setRange('input[data-k="vol"]', 31); s = await state(); ok(s.sound.vol === 31, 'the volume slider sets the volume', String(s.sound.vol));
@@ -141,7 +179,7 @@ try {
   await simSet('lag?ms=0');
   await tap('.stile:has-text("Rain")'); s = await state(); ok(/Steady_Rain/.test(s.sound.uri) && s.sound.vol === 31, 'a tile plays that sound at the volume it has');
   await tap('.chip:has-text("Sleep")'); const sleepRows = await p.locator('.prow').count();
-  await type('input[data-k="q"]', 'track 05'); await sleep(400);
+  await type('input[data-k="q"]', 'track 05'); await settle(400);
   ok(sleepRows > 60 && await p.locator('.prow').count() === 1 && await p.evaluate(() => document.activeElement && document.activeElement.dataset.k === 'q'), 'the search narrows the list while the box keeps the keyboard', `${sleepRows} -> ${await p.locator('.prow').count()}`);
   await tap('.prow .pmain'); s = await state(); ok(/Sleep_Track_05/.test(s.sound.uri), 'and a result plays');
   await tap('[data-a="pause"]'); ok((await state()).sound.state === 'paused' && /paused/.test(await txt('.now')), 'pause');
@@ -152,7 +190,7 @@ try {
   await setRange('input[data-k="seek"]', 300); s = await state(); ok(Math.abs(s.sound.pos - 300) < 1, 'the position slider moves the track', String(s.sound.pos));
   await tap('[data-a="mute"]'); ok((await state()).sound.muted === true, 'mute'); await tap('[data-a="mute"]');
   await tap('[data-a="timerui"]'); ok((await p.locator('.timer.pick .chip').allTextContents()).join('|') === '15|30|60|90|120' && /^Turn off in\s*15\s*30\s*60\s*90\s*120\s*min$/.test((await txt('.timer.pick')).trim()) && await p.locator('.timer.pick').evaluate((e) => e.getBoundingClientRect().height < 60), 'the timer is one line: five lengths in minutes, up to 120');
-  await tap('[data-a="timer"][data-v="30"]'); await sleep(500);
+  await tap('[data-a="timer"][data-v="30"]'); await settle(500);
   s = await state(); ok(s.off_in === 1800 && /Turns off at \d+:\d\d [AP]M/.test(await txt('.timer:has([data-a="timer"])')) && await p.locator('[data-a="timer"]').count() === 1, 'a timer: off in 30 minutes, with the time it ends and its way out', (await txt('.timer:has([data-a="timer"])')).match(/Turns off at [^\n]*/)?.[0]);
   await tap('[data-a="lib"][data-v="light"]');
   await tap('[data-a="l-color"][title="Red"]'); s = await state(); ok(s.light.on && s.light.rgbw[0] === 255 && s.light.rgbw[2] === 0 && !s.light.rainbow, 'Light: a swatch sets the color');
@@ -187,7 +225,8 @@ try {
   await p.screenshot({ path: OUT + `web-play-light-${W}.png` });
   ok(!(await overflow()), 'still nothing runs off the side');
 
-  // ---- my recordings: a file from this phone onto the card ----
+});
+await section('my recordings: a file from this phone onto the card', async () => {
   await tap('[data-a="lib"][data-v="sound"]');
   await tap('.chip[aria-label="My recordings"]');
   ok(await p.locator('[data-a="addrec"]').isVisible() && await p.locator('.prow').count() === 0, 'My recordings: empty, with a button to add one');
@@ -211,7 +250,7 @@ try {
   await choose('memo.m4a', sound('\0\0\0 ftypM4A '));
   ok(/^audio\/\*,/.test(await p.locator('#recfile').getAttribute('accept')), 'the chooser offers any sound', await p.locator('#recfile').getAttribute('accept'));
   ok(/Couldn't read this recording/.test(await txt('.toast')) && !(await p.evaluate(() => window.sentUp.length)) && !(await log()).some((l) => /recording/.test(l)) && await p.locator('[data-a="addrec"]').isVisible(), 'a file the browser cannot decode is refused with the reason, nothing sent', await txt('.toast'));
-  await choose('Voice memo 1.m4a', memo(1.5)); await sleep(600); await sentNow();
+  await choose('Voice memo 1.m4a', memo(1.5)); await settle(600); await sentNow();
   const wav = sent.length === 1 ? sent[0][1] : Buffer.alloc(64);
   ok(sent.length === 1 && sent[0][0] === 'Voice memo 1.wav' && (await log()).includes('recording kept /Recordings/Voice memo 1.wav'), 'a voice memo goes up as a WAV file under the same title', JSON.stringify((await log()).slice(-3)));
   ok(wav.toString('latin1', 0, 4) === 'RIFF' && wav.readUInt16LE(22) === 1 && wav.readUInt32LE(24) === 16000 && wav.readUInt16LE(34) === 16 && wav.length === 44 + 2 * 24000 && wav.readUInt32LE(40) === 48000,
@@ -219,15 +258,15 @@ try {
   let peak = 0; for (let i = 44 + 2 * 4000; i < wav.length - 2 * 4000; i += 2) peak = Math.max(peak, Math.abs(wav.readInt16LE(i)));
   ok(peak > 7000 && peak < 9400, 'the two channels are mixed into one', `peak ${peak}`);
   ok(await p.locator('.prow').count() === 1 && /Voice memo 1/.test(await txt('.prow')) && /Recording added/.test(await txt('.toast')), 'and is in the list');
-  await choose('memo.mp3', memo(0.5, 22050)); await sleep(400); await sentNow();
+  await choose('memo.mp3', memo(0.5, 22050)); await settle(400); await sentNow();
   ok(sent.length === 2 && sent[1][0] === 'memo.wav' && sent[1][1].length === 44 + 2 * 8000, 'a file only called .mp3 is converted as well', sent.length > 1 ? `${sent[1][0]} ${sent[1][1].length}` : '');
   // (Twenty-one minutes of silence, 8-bit and one channel to keep it small.)
   const long = Buffer.alloc(44 + 21 * 60 * 8000, 128); memo(0, 8000).copy(long); long.writeUInt32LE(long.length - 8, 4); long.writeUInt16LE(1, 22); long.writeUInt32LE(8000, 28); long.writeUInt16LE(1, 32); long.writeUInt16LE(8, 34); long.writeUInt32LE(long.length - 44, 40);
   await choose('long.m4a', long); await sleep(1500); await sentNow();
   ok(/Too long: keep it under 20 minutes/.test(await txt('.toast')) && sent.length === 2, 'a recording longer than fits is refused with the length, nothing sent', await txt('.toast'));
-  for (const title of ['Voice memo 1', 'memo']) { await tap(`.prow:has-text("${title}") [data-a="menu"]`); await tap('[data-a="recdel"]'); await tap('[data-a="ask-yes"]'); await sleep(500); }
+  for (const title of ['Voice memo 1', 'memo']) { await tap(`.prow:has-text("${title}") [data-a="menu"]`); await tap('[data-a="recdel"]'); await tap('[data-a="ask-yes"]'); await settle(500); }
   ok(await p.locator('.prow').count() === 0, 'both taken off again');
-  // ---- a recording made here, with the microphone (this browser's pretend one; this address counts as secure) ----
+  // (a recording made here, with the microphone (this browser's pretend one; this address counts as secure): in the same section, it uses the helpers above)
   ok(await p.locator('[data-a="rec"]').isVisible(), 'where the browser gives a page the microphone there is a Record button');
   await tap('[data-a="rec"]'); await sleep(2600);
   ok(/Recording/.test(await txt('.uprow')) && /0:0[1-3]/.test(await txt('.uprow')) && await p.locator('[data-a="recstop"]').isVisible() && !(await p.locator('[data-a="addrec"]').count()), 'Record shows the time and a Stop button', await txt('.uprow'));
@@ -240,9 +279,9 @@ try {
   ok(story.readUInt16LE(22) === 1 && story.readUInt32LE(24) === 16000 && story.readUInt16LE(34) === 16 && secs > 1.5 && secs < 4.5, 'one channel, 16 kHz, 16 bits, as long as it was recorded', `${secs.toFixed(2)} s`);
   let loud = 0; for (let i = 44; i < story.length; i += 2) loud = Math.max(loud, Math.abs(story.readInt16LE(i)));
   ok(loud > 500, 'with the microphone\'s sound in it', `peak ${loud}`);
-  await tap('[data-a="rec"]'); await sleep(800); await tap('[data-a="recstop"]'); await tap('[data-a="ask-no"]'); await sleep(400); await sentNow();
+  await tap('[data-a="rec"]'); await sleep(800); await tap('[data-a="recstop"]'); await tap('[data-a="ask-no"]'); await settle(400); await sentNow();
   ok(sent.length === 3 && await p.locator('.prow').count() === 1, 'Cancel at the name adds nothing');
-  await tap('.prow:has-text("Story for tonight") [data-a="menu"]'); await tap('[data-a="recdel"]'); await tap('[data-a="ask-yes"]'); await sleep(500);
+  await tap('.prow:has-text("Story for tonight") [data-a="menu"]'); await tap('[data-a="recdel"]'); await tap('[data-a="ask-yes"]'); await settle(500);
   await p.evaluate(() => { Object.defineProperty(window, 'isSecureContext', { value: false, configurable: true }); render(); }); await sleep(300);
   ok(await p.locator('[data-a="addrec"]').isVisible() && !(await p.locator('[data-a="rec"]').count()), 'where it does not (a page not served securely) there is no Record button');
   await p.evaluate(() => { delete window.isSecureContext; render(); }); await sleep(200);
@@ -257,17 +296,18 @@ try {
   await choose('Good night!.mp3', sound('ID3'));
   ok(await p.locator('.prow').count() === 2 && /Good night 2/.test(await txt('#list')), 'the same name again gets a number');
   await tap('.prow:has-text("Good night 2") [data-a="menu"]'); await tap('[data-a="recname"]');
-  await type('input[data-k="ask"]', 'Bedtime story'); await tap('[data-a="ask-yes"]'); await sleep(500);
+  await type('input[data-k="ask"]', 'Bedtime story'); await tap('[data-a="ask-yes"]'); await settle(500);
   ok(/Bedtime story/.test(await txt('#list')) && !/Good night 2/.test(await txt('#list')) && (await log()).includes('recording renamed /Recordings/Bedtime story.mp3'), 'Rename gives it another title');
-  await tap('.prow:has-text("Bedtime story") [data-a="menu"]'); await tap('[data-a="recdel"]'); await tap('[data-a="ask-yes"]'); await sleep(500);
+  await tap('.prow:has-text("Bedtime story") [data-a="menu"]'); await tap('[data-a="recdel"]'); await tap('[data-a="ask-yes"]'); await settle(500);
   ok(await p.locator('.prow').count() === 1 && (await log()).includes('recording deleted /Recordings/Bedtime story.mp3'), 'Delete takes it off the card');
   await p.screenshot({ path: OUT + `web-recordings-${W}.png` });
-  await type('input[data-k="q"]', 'good night'); await sleep(400);
+  await type('input[data-k="q"]', 'good night'); await settle(400);
   ok(await p.locator('.prow').count() === 1 && /My recordings/.test(await txt('.prow')), 'a recording is found by the search like any sound');
   await type('input[data-k="q"]', ''); await sleep(300);
   ok(!(await overflow()), 'nothing runs off the side there either');
 
-  // ---- schedules ----
+});
+await section('schedules', async () => {
   await tap('[data-a="tab"][data-v="sched"]');
   const today = await p.evaluate(() => new Date().getDay());   // the page's own day (its timezone is not this machine's)
   ok(new RegExp('Nothing scheduled').test(await txt()), 'Schedule: nothing yet');
@@ -282,40 +322,42 @@ try {
   await tap('[data-a="e-color"][title="Green"]'); await setRange('input[data-k="e-b"]', 40);
   await tap('[data-a="e-pick"]'); await tap('.chip:has-text("Wake-ups")'); await tap('.prow .pmain >> nth=0');
   await setRange('input[data-k="e-vol"]', 11);
-  await tap('[data-a="e-save"]'); await sleep(500);
+  await tap('[data-a="e-save"]'); await settle(500);
   it = await items();
   const sc = it.scheds[0];
   ok(it.scheds.length === 1 && sc.name === 'Wake up' && sc.h === 6 && sc.m === 30 && sc.minutes === 60 && sc.enabled && sc.days === ((1 << today) | (1 << ((today + 1) % 7))) && sc.b === 40 && sc.vol === 11 && sc.slot === 9, 'a schedule is saved on the Hatch with its time, days, length and what plays', JSON.stringify(sc).slice(0, 150));
   ok(sc.plan.wake_alarm === true && sc.plan.wait_if_playing === true && sc.plan.snooze_minutes === 7,
     'the editor saves alarm, snooze and overlap settings');
   ok(/6:30\s*AM/.test((await txt()).replace(/\n/g, ' ')) && /Wake up/.test(await txt()) && /1 hr/.test(await txt()), 'and shows on its day');
-  await tap('.card [data-a="menu"]'); await tap('[data-a="schedon"]'); await sleep(400);
+  await tap('.card [data-a="menu"]'); await tap('[data-a="schedon"]'); await settle(400);
   ok((await items()).scheds[0].enabled === false && /Turned off/.test(await txt()), 'it can be switched off without losing it');
   await tap('.card [data-a="menu"]'); await tap('[data-a="playsched"]'); s = await state(); ok(s.fav === 9 && s.light.rgbw[1] === 255, '"Play now" plays it');
-  await tap('[data-a="tab"][data-v="home"]'); await tap('[data-a="snooze"]'); await sleep(400);
+  await tap('[data-a="tab"][data-v="home"]'); await tap('[data-a="snooze"]'); await settle(400);
   ok((await state()).snoozed_minutes === 7 && /Snoozed · 7 min/.test(await txt()) && !(await p.locator('[data-a="snooze"]').count()), 'a snoozed alarm says how long is left');
-  await tap('[data-a="endalarm"]'); await sleep(400);
+  await tap('[data-a="endalarm"]'); await settle(400);
   ok((await state()).snoozed_minutes === 0 && !/Snoozed/.test(await txt()), 'and can be ended from the page');
   await tap('[data-a="tab"][data-v="sched"]');
   await tap('.card .main'); ok((await txt('.top')).trim() === 'Edit schedule' && await p.locator('input[data-k="e-time"]').inputValue() === '06:30', 'a tap opens it for editing, with its time');
-  await p.locator('input[data-k="e-time"]').fill('07:15'); await p.locator('input[data-k="e-time"]').blur(); await sleep(200); await tap('[data-a="e-save"]'); await sleep(500);
+  await p.locator('input[data-k="e-time"]').fill('07:15'); await p.locator('input[data-k="e-time"]').blur(); await sleep(200); await tap('[data-a="e-save"]'); await settle(500);
   it = await items(); ok(it.scheds.length === 1 && it.scheds[0].h === 7 && it.scheds[0].m === 15 && it.scheds[0].slot === 9, 'a changed time is saved in the same place');
   await p.screenshot({ path: OUT + `web-schedule-${W}.png` });
 
-  // ---- more ring items: reorder, schedule from one, remove ----
+});
+await section('more ring items: reorder, schedule from one, remove', async () => {
   await tap('[data-a="tab"][data-v="home"]'); await tap('[data-a="addring"]');
-  await type('input[data-k="e-name"]', 'Night light'); await tap('[data-a="e-color"][title="White"]'); await tap('[data-a="e-save"]'); await sleep(500);
+  await type('input[data-k="e-name"]', 'Night light'); await tap('[data-a="e-color"][title="White"]'); await tap('[data-a="e-save"]'); await settle(500);
   ok((await items()).ring.length === 2 && /Light 30% · No sound/.test(await txt()), 'a second item: a light with no sound');
-  await tap('.card >> nth=1 >> [data-a="menu"]'); await tap('[data-a="move"]'); await sleep(400);
+  await tap('.card >> nth=1 >> [data-a="menu"]'); await tap('[data-a="move"]'); await settle(400);
   it = await items(); ok(it.ring[0].name === 'Night light' && it.ring[1].name === 'Bedtime', '"Move up" changes the order on the Hatch');
   await tap('.card >> nth=0 >> [data-a="menu"]'); await tap('[data-a="delring"]');
   ok(/Remove "Night light"/.test(await txt('#over')), 'removing asks first');
   await tap('[data-a="ask-no"]'); ok((await items()).ring.length === 2, 'Cancel keeps it');
-  await tap('.card >> nth=0 >> [data-a="menu"]'); await tap('[data-a="delring"]'); await tap('[data-a="ask-yes"]'); await sleep(500);
+  await tap('.card >> nth=0 >> [data-a="menu"]'); await tap('[data-a="delring"]'); await tap('[data-a="ask-yes"]'); await settle(500);
   it = await items(); ok(it.ring.length === 1 && it.ring[0].name === 'Bedtime', 'Remove takes it off the Hatch');
 
-  // ---- the lists change on the Hatch while an editor is open on a place in them ----
-  for (const name of ['First extra', 'Second extra']) { await tap('[data-a="addring"]'); await type('input[data-k="e-name"]', name); await tap('[data-a="e-color"][title="White"]'); await tap('[data-a="e-save"]'); await sleep(500); }
+});
+await section('the lists change on the Hatch while an editor is open on a place in them', async () => {
+  for (const name of ['First extra', 'Second extra']) { await tap('[data-a="addring"]'); await type('input[data-k="e-name"]', name); await tap('[data-a="e-color"][title="White"]'); await tap('[data-a="e-save"]'); await settle(500); }
   ok((await items()).ring.length === 3, 'three items on the ring');
   await tap('.card >> nth=1 >> [data-a="menu"]'); await tap('[data-a="editring"]'); await p.fill('[data-k="e-name"]', 'Edited');
   // Another phone, or an app, takes that very item off: its place is the next item's now.
@@ -326,31 +368,33 @@ try {
   ok(/This changed on the Hatch; look again/.test(await txt('#over')), 'a save made for lists that have changed since is refused, in the Hatch\'s words', await txt('#over'));
   ok(it.ring.length === 2 && it.ring[1].name === 'Second extra' && it.ring[0].name === 'Bedtime', 'and nothing was written over the item that moved into that place', JSON.stringify(it.ring.map((x) => x.name)));
   ok(!(await p.locator('footer [data-a="e-save"]').count()) && /Second extra/.test(await txt()) && !/First extra/.test(await txt()), 'the editor is closed and the lists are read again');
-  await tap('.card >> nth=1 >> [data-a="menu"]'); await tap('[data-a="delring"]'); await tap('[data-a="ask-yes"]'); await sleep(500);
+  await tap('.card >> nth=1 >> [data-a="menu"]'); await tap('[data-a="delring"]'); await tap('[data-a="ask-yes"]'); await settle(500);
   it = await items(); ok(it.ring.length === 1 && it.ring[0].name === 'Bedtime', 'the next change, made on the lists as they are, goes through');
 
-  // ---- the Hatch could not save ----
+});
+await section('the Hatch could not save', async () => {
   await simSet('fail?on=1');
-  await tap('[data-a="addring"]'); await type('input[data-k="e-name"]', 'Lost'); await tap('[data-a="e-save"]'); await sleep(500);
+  await tap('[data-a="addring"]'); await type('input[data-k="e-name"]', 'Lost'); await tap('[data-a="e-save"]'); await settle(500);
   ok(/could not save/.test(await txt('#over')) && (await txt('.top')).trim() === 'New touch ring item', 'when the Hatch cannot save, the page says so and keeps what was typed');
   await simSet('fail?on=0'); await tap('[data-a="e-cancel"]');
 
   await tap('.card [data-a="menu"]'); await tap('[data-a="editring"]');
   await tap('[data-a="e-add-step"]');
   await tap('[data-a="e-color"][title="Blue"]');
-  await tap('[data-a="e-save"]'); await sleep(500);
+  await tap('[data-a="e-save"]'); await settle(500);
   it = await items();
   ok(it.ring[0].plan.timing.seconds === 300 && it.ring[0].plan.extra.length === 1, 'a two-step routine saves from the phone editor');
   await tap('.card [data-a="play"]'); await tap('[data-a="nextstep"]');
   ok((await state()).step === 1, 'the running routine can skip forward from the phone');
 
-  // ---- a Hatch that Home Assistant looks after ----
+});
+await section('a Hatch that Home Assistant looks after', async () => {
   await simSet('ha?on=1'); await look();
   ok((await p.locator('[data-a="addring"]').count()) === 1 && (await p.locator('.card [data-a="menu"]').count()) > 0 && !/set up from Home Assistant/.test(await txt()), 'with Home Assistant connected: the ring can be edited');
   { const before = (await items()).ring[0].name;
-    await tap('.card [data-a="menu"]'); await tap('[data-a="editring"]'); await p.fill('[data-k="e-name"]', 'Renamed'); await tap('[data-a="e-save"]'); await sleep(500);
+    await tap('.card [data-a="menu"]'); await tap('[data-a="editring"]'); await p.fill('[data-k="e-name"]', 'Renamed'); await tap('[data-a="e-save"]'); await settle(500);
     ok((await items()).ring[0].name === 'Renamed', 'and an edit made there is kept by the Hatch');
-    await tap('.card [data-a="menu"]'); await tap('[data-a="editring"]'); await p.fill('[data-k="e-name"]', before); await tap('[data-a="e-save"]'); await sleep(500); }
+    await tap('.card [data-a="menu"]'); await tap('[data-a="editring"]'); await p.fill('[data-k="e-name"]', before); await tap('[data-a="e-save"]'); await settle(500); }
   await tap('.card [data-a="play"]'); ok((await state()).fav === 0, 'and can still be played');
   await tap('[data-a="tab"][data-v="more"]'); await tap('[data-a="set"][data-v="clock"]');
   { // The timezone with Home Assistant connected: Home Assistant's is known, the choice made here stands, and can be given up and made again.
@@ -358,7 +402,7 @@ try {
     await simSet('hazone?zone=berlin'); await look();
     ok((await state()).time.zone === 'Sydney, Melbourne' && /Chosen here · Home Assistant: Central Europe \(Paris, Berlin\)/.test(await txt('#zone-from')), 'Home Assistant reports its timezone: the one chosen here stands, and both are shown', await txt('#zone-from'));
     ok(/Automatic \(Home Assistant: Central Europe \(Paris, Berlin\)\)/.test(await p.locator('select[data-k="zone"] option[value="@auto"]').innerText()), 'and "Automatic" is offered');
-    await p.locator('select[data-k="zone"]').selectOption('@auto'); await sleep(600);
+    await p.locator('select[data-k="zone"]').selectOption('@auto'); await settle(600);
     s = await state();
     ok(s.time.zone_from === 'ha' && s.time.rule === '<+01>-1<+02>-2,M3.5.0,M10.5.0/3' && (await shown()) === 'Central Europe (Paris, Berlin)' && /^From Home Assistant$/.test((await txt('#zone-from')).trim()), 'Automatic: Home Assistant\'s timezone is used and named', JSON.stringify(s.time));
     ok(!(await p.locator('select[data-k="zone"] option[value="@auto"]').count()), 'and there is nothing to go back from');
@@ -366,7 +410,7 @@ try {
     ok((await state()).time.zone_from === 'ha' && (await shown()) === '<+0545>-5:45', 'a timezone the page has no name for is used and shown by its rule', await shown());
     await simSet('hazone?zone=newfoundland'); await look();
     ok((await shown()) === '<-0330>3:30<-0230>2:30,M3.2.0,M11.1.0', 'with summer time too', await shown());
-    await p.locator('select[data-k="zone"]').selectOption('Central (Chicago)'); await sleep(600);
+    await p.locator('select[data-k="zone"]').selectOption('Central (Chicago)'); await settle(600);
     s = await state();
     ok(s.time.zone === 'Central (Chicago)' && s.time.zone_from === 'page' && s.time.ha === '<-0330>3:30<-0230>2:30,M3.2.0,M11.1.0', 'and one can be chosen here with Home Assistant connected', JSON.stringify(s.time));
     ok(!/needs to know where it is/.test(await txt()) && !(await overflow()), 'nothing runs off the side'); }
@@ -397,9 +441,10 @@ try {
   await tap('[data-a="tab"][data-v="more"]'); await tap('[data-a="set"][data-v="wifi"]');
   await tap('[data-a="password-open"]');
   ok(await p.getByLabel('New browser password').isVisible(), 'the password can be changed from Settings');
-  // ---- a Hatch that has a home Wi-Fi, reached over its own network: nothing until its bottom button is pressed ----
+});
+await section('a Hatch that has a home Wi-Fi, reached over its own network: nothing until its bottom button is pressed', async () => {
   await simSet('own?on=1');
-  await p.reload({ waitUntil: 'networkidle' }); await sleep(500);
+  await p.reload({ waitUntil: 'networkidle' }); await settle(500);
   ok(/Press the bottom button twice/.test(await txt()) && !(await p.locator('#first-setup-form').count()) && !(await p.locator('[data-a="tab"]').count()),
     'over its own network a Hatch that has a home Wi-Fi asks for its button first', (await txt()).replace(/\n/g, ' ').slice(0, 200));
   const closed = await fetch(base + '/api/do', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ op: 'light', on: true }) });
@@ -407,11 +452,13 @@ try {
   await simSet('window?on=1'); await look();
   ok(!/Press the bottom button/.test(await txt()) && await p.getByRole('heading', { name: 'Set up your Hatch' }).isVisible(), 'once the button is pressed, the page is there');
   await simSet('window?on=0'); await simSet('own?on=0');
-  // ---- the page is not loaded again by a browser that has it ----
+});
+await section('the page is not loaded again by a browser that has it', async () => {
   const first = await fetch(base + '/');
   const again = await fetch(base + '/', { headers: { 'If-None-Match': first.headers.get('etag') } });
   ok(first.status === 200 && /^"[0-9a-f]{16}"$/.test(first.headers.get('etag') || '') && again.status === 304, 'the page has a tag, and a browser that holds it loads nothing');
-  // ---- read again and again: what did not change is not drawn again (a redraw made the page flash dark) ----
+});
+await section('read again and again: what did not change is not drawn again (a redraw made the page flash dark)', async () => {
   await p.reload({ waitUntil: 'networkidle' }); await tap('[data-a="tab"][data-v="home"]'); await sleep(800);
   await doOp({ op: 'stop' }); await doOp({ op: 'light', on: false }); await look();
   await p.evaluate(() => { window.__kids = [...document.querySelectorAll('.scroll > *, .scroll .card, .tabs button, .top h1')]; });
@@ -424,14 +471,16 @@ try {
   const changed = await p.evaluate(() => window.__muts.map((m) => (m.target.nodeType === 3 ? m.target.parentElement : m.target)));
   ok(/44%/.test(await txt('.now')) && await p.evaluate(() => window.__kids.every((n) => n.isConnected) && window.__muts.length > 0 && window.__muts.every((m) => m.type === 'characterData' && (m.target.parentElement.closest('.top .st')))),
     'a new volume changes only its own text', String(await p.evaluate(() => window.__muts.map((m) => m.type + ':' + (m.target.nodeType === 3 ? m.target.parentElement.tagName : m.target.tagName)).join(','))));
-  // ---- a sound on repeat: no 22-second bar going round; "on repeat" on its own line and the turn-off time; the box keeps its height ----
+});
+await section('a sound on repeat: no 22-second bar going round; "on repeat" on its own line and the turn-off time; the box keeps its height', async () => {
   await p.route('**/api/state', async (r) => { const res = await r.fetch(); const j = await res.json(); if (j.sound && j.sound.state !== 'idle') Object.assign(j.sound, { dur: 21.9, pos: 5, loop: true }); j.off_in = 1800; await r.fulfill({ response: res, json: j }); });
   await sleep(3000);
   ok(!(await p.locator('.prog').count()) && /· on repeat/.test(await txt('.now')) && /Turns off at/.test(await txt('.timer:has([data-a="timer"])')), 'a noise on repeat: "on repeat" and the turn-off time, no bar', (await txt('.now')).replace(/\n/g, ' '));
   await doOp({ op: 'sound', uri: 'hatch-library:///RestMini_Sounds/Lullaby_One_20200115.mp3' }); await look();
   ok(await p.locator('.prog').count() === 1, 'music on repeat keeps its position in the track');
   await p.unroute('**/api/state'); await doOp({ op: 'stop' }); await doOp({ op: 'timer', minutes: 0 }).catch(() => {});
-  // ---- pictures and titles from the card's catalogue: none offline, shown when it is reached ----
+});
+await section('pictures and titles from the card\'s catalogue: none offline, shown when it is reached', async () => {
   await tap('[data-a="tab"][data-v="play"]'); await sleep(1500);
   ok(cdnAsked.some((u) => u.endsWith('/catalog.json')) && !(await p.locator('img.pic').count()), 'without internet: the catalogue was asked for, the page works, and no picture is shown');
   const rowH = await p.locator('.stile').first().evaluate((e) => e.getBoundingClientRect().height);
@@ -443,12 +492,14 @@ try {
   ok(await p.locator('.stile img.pic').count() >= 10 && Math.abs(await p.locator('.stile').first().evaluate((e) => e.getBoundingClientRect().height) - rowH) < 0.5,
     'with the catalogue reached: the tiles show their pictures, at the size they had', `${await p.locator('.stile img.pic').count()} pictures`);
   ok(cdnAsked.some((u) => /\/art\/003_pinknoise16\.wav\.jpg$/.test(u)), 'a picture is the file\'s own, under art/');
-  await tap('.chip:has-text("Sleep")'); await sleep(500);
+  await tap('.chip:has-text("Sleep")'); await settle(500);
   ok(/Third Sleep Track/.test(await txt('#list')) && await p.locator('.prow:has-text("Third Sleep Track") img.pic').count() === 1, 'the catalogue gives a title and a picture to a file the page had no name for');
   ok(await p.locator('.prow:has-text("Sleep Track 04") img.pic').count() === 0 && await p.locator('.prow:has-text("Sleep Track 04") .pth svg').count() === 1, 'a file without a picture keeps its icon');
   ok(!(await overflow()), 'nothing runs off the side');
   cdn = null; await p.evaluate(() => localStorage.removeItem('hatch-cat'));
   ok(errs.length === 0, 'no page errors', errs.join(' | ').slice(0, 300));
-} catch (e) { console.log('  FAIL the run stopped: ' + String(e).slice(0, 400)); bad++; await p.screenshot({ path: OUT + 'web-stopped.png' }).catch(() => {}); }
+});
+console.log('== sections');
+for (const [name, failed, ms] of sections) console.log(`  ${failed ? 'FAILED' : 'ok    '} ${(ms / 1000).toFixed(1).padStart(5)} s  ${name}${failed ? `  (${failed})` : ''}`);
 console.log(bad ? `${bad} FAILED` : 'ALL OK');
 await ctx.close(); await b.close(); sim.kill(); process.exit(bad ? 1 : 0);

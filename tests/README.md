@@ -15,7 +15,9 @@ host programs are compiled in a run; `tests/conftest.py` stands in for the compi
 which keeps each program it has made (under `~/.cache/hatch-host-tests`, or `HATCH_TEST_CACHE=<folder>`) and hands it
 back when the same preprocessed source is compiled again with the same flags. `HATCH_TEST_CACHE=off` compiles
 everything afresh. On four processors: about four minutes the first time, two and a half after that (ten before
-either). What is left is mostly the browser test of the page, which runs in real time.
+either). What is left is mostly the browser test of the page, which runs in real time
+(about a minute and a half: it goes in named, timed sections, waits for the page's requests to be answered instead of a
+fixed time after each press, and goes on after a section that failed, so one broken step does not hide the rest).
 
 | Needed | For | Without it |
 |---|---|---|
