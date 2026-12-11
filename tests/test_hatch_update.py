@@ -100,12 +100,7 @@ def test_fetching_the_image_over_a_link_that_drops(tmp_path):
 def test_the_hatch_has_one_updater():
     """ESPHome's own update platform is not in the image: nothing looks for updates, or installs one, but the entity
     that checks."""
-    release = (ROOT / "esphome/hatch-release.yaml").read_text()
-    body = "\n".join(line for line in release.splitlines() if not line.lstrip().startswith("#"))
-    updates = body[body.index("\nupdate:\n"):body.index("\nswitch:\n")]
-    assert updates.count("- platform:") == 1 and "- platform: hatch_update" in updates
-    assert "id: firmware_update" in updates and "name: Firmware" in updates and "update_interval: 12h" in updates
-    assert "firmware_source" not in body and "component.update" not in body
+    # (That the release config has the one entity and nothing else that looks: tests/test_configs_validated.py.)
     for source in COMPONENT.iterdir():
         if source.suffix in (".cpp", ".h", ".py"):
             code = "\n".join(line for line in source.read_text().splitlines() if "//" not in line and not line.lstrip().startswith("#"))

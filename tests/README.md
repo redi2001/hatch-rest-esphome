@@ -47,3 +47,15 @@ display MCU.
 1. Create `tests/host/<area>/` with the stub headers the component includes.
 2. Add a `<name>_test.cpp` with plain `assert()`s and a `main()`.
 3. Add `tests/test_<area>.py` that compiles and runs it (copy `test_hatch_display.py`).
+
+## What a config says
+
+`tests/test_configs_validated.py` asks ESPHome itself to resolve each shipped config (`esphome config`, about a second
+each: `tests/tools/esphome_config.py`) and looks at the result: packages merged, substitutions filled in, every id
+found, every component's own validation run. What the design relies on in a config (which switch keeps travel mode,
+that the release image has one updater, that no config programs the power chip) is looked up in that structure. A
+config is validated in a copy of the config folder with made-up secrets, so it runs where there are none.
+
+Some tests still read the firmware's C++ source as text. They pin the order of steps in the code that only runs on the
+device (who is asked to sign in before an upload is taken, what the web server's task may touch): there is no
+stand-in for the device's web server to run that code on a computer yet.

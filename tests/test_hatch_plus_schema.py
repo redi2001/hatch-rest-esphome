@@ -89,7 +89,4 @@ def test_the_clock_and_the_sensors_the_controller_publishes():
     assert str(result["time_id"].type) == "time::RealTimeClock"
     assert str(result["current_favorite_sensor_id"].type) == "sensor::Sensor"
     assert str(result["schedule_decision_sensor_id"].type) == "text_sensor::TextSensor"
-    # The example configuration gives all six, by the ids its entities have.
-    text = (Path(__file__).resolve().parents[1] / "esphome/hatch-plus-example.yaml").read_text()
-    for key, value in names.items():
-        assert f"  {key}: {value}\n" in text
+    # (That the example config gives them, by the ids its entities have: tests/test_configs_validated.py.)

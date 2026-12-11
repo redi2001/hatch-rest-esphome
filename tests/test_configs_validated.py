@@ -1,0 +1,220 @@
+"""The device configs as ESPHome resolves them (tests/tools/esphome_config.py): each shipped config is valid, which
+means every package fits the config under it and every id that is named exists; and what the firmware's design
+relies on in a config is looked up in the resolved structure, where it stands whatever file and line it came from.
+(These facts were looked for as lines of text in the YAML files before.)"""
+from pathlib import Path
+import sys
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parent / "tools"))
+from esphome_config import action, entity, lambdas, names, resolved  # noqa: E402
+
+RELEASE = dict(update_unsigned="true")
+
+
+@pytest.fixture(scope="module")
+def release():
+    return resolved("hatch-release.yaml", **RELEASE)
+
+
+@pytest.fixture(scope="module")
+def bluetooth():
+    return resolved("hatch-release-bluetooth.yaml", **RELEASE)
+
+
+@pytest.fixture(scope="module")
+def example():
+    return resolved("hatch-plus-example.yaml")
+
+
+@pytest.fixture(scope="module")
+def gift():
+    return resolved("hatch-gift-example.yaml")
+
+
+@pytest.mark.parametrize("name,subs", [("hatch-release.yaml", RELEASE), ("hatch-release-bluetooth.yaml", RELEASE),
+                                       ("hatch-plus-example.yaml", {}), ("hatch-gift-example.yaml", {})])
+def test_every_shipped_config_is_valid(name, subs):
+    """The release image, the Bluetooth build, the example a build of one's own starts from and the config for a
+    Hatch that goes to another house: ESPHome takes each, with every package on top of it and every id found."""
+    assert resolved(name, **subs)["esphome"]["name"]
+
+
+def test_a_release_image_without_a_key_is_refused():
+    """Built with no publisher's key and without saying "unsigned", the release config is not valid: an image that
+    would install updates without checking who made them cannot be built by leaving something out."""
+    with pytest.raises(AssertionError, match="public_key is empty"):
+        resolved("hatch-release.yaml")
+
+
+# ---------- the page (hatch_web) ----------
+def test_the_page_is_given_every_part_of_the_hatch_it_shows(release, example):
+    """The page's component is a package on the example config: the example itself has no page, and the release image
+    hands the page the light, the player, the card, the clock, the switches and the readings it shows."""
+    assert "hatch_web" not in example
+    page = release["hatch_web"]
+    wanted = {"controller_id": "hatch_controller", "light_id": "night_light", "media_player_id": "player", "source_id": "sd_cache_source",
+              "clock_light_id": "clock_light", "display_id": "clock_display", "display_text_id": "display_text",
+              "pulse_strength_id": "pulse_strength", "loop_switch_id": "loop_sound", "clock_switch_id": "show_clock",
+              "clock_follow_switch_id": "clock_follows_light", "lock_switch_id": "toddler_lock", "rainbow_switch_id": "rainbow_switch",
+              "volume_limit_id": "volume_limit", "amplifier_problem_id": "amplifier_problem", "restart_reason_id": "restart_reason",
+              "start_count_id": "start_count", "update_id": "firmware_update", "auto_update_id": "auto_update",
+              "early_update_id": "early_updates", "update_address_id": "update_address"}
+    assert {key: page.get(key) for key in wanted} == wanted
+    # The readings the page shows of the power are sensors the package makes for itself, beside Home Assistant's.
+    for key in ("battery_id", "external_power_id", "wireless_power_id", "charging_id", "time_zone_id"):
+        assert page[key].startswith("hatch_web_"), key
+    power = release["hatch_plus_power"]
+    assert power["battery_percent"]["id"] == page["battery_id"] and power["external_power_present"]["id"] == page["external_power_id"]
+    assert power["wireless_voltage_present"]["id"] == page["wireless_power_id"] and power["charger_charging"]["id"] == page["charging_id"]
+
+
+def test_the_set_up_wifi_never_closes_for_good(release):
+    """ESPHome closes the set-up Wi-Fi when its provisioning window ends; the release image's window is the longest
+    the setting holds. (What that number means to the installed ESPHome: tests/test_hatch_web.py.)"""
+    assert release["provisioning"] == {"timeout": "4294967295ms"}
+
+
+def test_travel_mode_is_wired_in_the_release_image(release):
+    page = release["hatch_web"]
+    assert page["travel_mode"] == {"hatch_plus_power_id": "plus_power_diagnostics", "button_id": "btn_bottom"}
+    switch = entity(release, "switch", name="Travel Mode")
+    # Kept by the Hatch itself, not by the switch: a restored "off" at a start would end travel mode.
+    assert switch["id"] == "travel_mode" and switch["restore_mode"] == "DISABLED"
+    assert "set_travel(true)" in lambdas(switch["turn_on_action"]) and "set_travel(false)" in lambdas(switch["turn_off_action"])
+    assert entity(release, "light", id="wifi_indicator")["away_id"] == "travel_away"
+    # Starting over is as it was: the Rest's ten seconds, and the Rest+'s power button with the bottom button; two
+    # presses of the bottom button still show the address when not in travel mode.
+    buttons = lambdas(release["binary_sensor"]) + lambdas(release.get("interval")) + lambdas(release.get("script"))
+    assert "if (millis() - down >= 10000) { down = 0; id(hatch_web_page).start_over(); }" in buttons
+    assert "const bool both = id(btn_bottom).state && held != 0 && now - held < 1500;" in buttons
+    assert "id(hatch_web_page).open_setup();" in lambdas(entity(release, "binary_sensor", id="btn_bottom"))
+
+
+def test_the_config_for_a_hatch_that_goes_to_another_house(gift):
+    """It carries nobody's Wi-Fi, offers its set-up Wi-Fi soon, and has the page with a first sign-in."""
+    wifi = gift["wifi"]
+    assert [n["ssid"] for n in wifi["networks"]] == ["hatch-not-set-up"] and wifi["ap"]["ap_timeout"] == "15s"
+    page = gift["hatch_web"]
+    assert page["setup_ap"] is True and page["first_login_password"] == "hatchsetup" and "captive_portal" not in gift
+    assert "id(hatch_web_page).open_setup();" in lambdas(entity(gift, "binary_sensor", id="btn_bottom"))
+    # Chicago's time unless its people choose another on the page: stated for both clocks, so it does not depend on
+    # where the image was built (a config that names none takes the zone of the machine that builds it).
+    assert {t["id"]: t["timezone"] for t in gift["time"]} == {"ha_time": "CST6CDT,M3.2.0,M11.1.0", "sntp_time": "CST6CDT,M3.2.0,M11.1.0"}
+
+
+# ---------- the night light ----------
+def test_the_night_light_is_the_firmwares_own_and_has_its_select_and_switch(example):
+    light = entity(example, "light", id="night_light")
+    assert light["platform"] == "hatch_night_light" and light["output_id"] == "night_light_output"
+    assert (light["effect_select"]["id"], light["effect_select"]["name"]) == ("light_effect", "Light Effect")
+    assert (light["rainbow_switch"]["id"], light["rainbow_switch"]["name"]) == ("rainbow_switch", "Rainbow")
+    # The controller asks the light itself which effect plays, and tells it, by number: the select and the switch
+    # are what Home Assistant sees of the same thing and are not handed to the controller.
+    presets = example["hatch_plus"]["presets"]
+    assert presets["night_light_id"] == "night_light_output"
+    assert "light_effect_select_id" not in presets and "rainbow_switch_id" not in presets
+    assert "hatch_night_light" in example["external_components"][0]["components"]
+
+
+# ---------- the controller ----------
+def test_the_controller_is_given_the_clock_and_the_sensors_it_publishes(example):
+    ids = {key: value for key, value in example["hatch_plus"].items() if key.endswith("_id")}
+    assert ids == {"light_id": "night_light", "media_player_id": "player", "time_id": "ha_time",
+                   "current_favorite_sensor_id": "current_favorite_sensor", "routine_step_sensor_id": "routine_step_sensor",
+                   "alarm_snooze_sensor_id": "alarm_snooze_sensor", "alarm_snoozed_sensor_id": "alarm_snoozed_sensor",
+                   "schedule_decision_sensor_id": "schedule_decision", "next_schedule_sensor_id": "next_schedule",
+                   "next_schedule_name_sensor_id": "next_schedule_name", "turns_off_sensor_id": "turns_off"}
+    # The two moments are told as timestamps; the name beside the first is plain text.
+    assert entity(example, "text_sensor", id="next_schedule")["device_class"] == "timestamp"
+    assert entity(example, "text_sensor", id="turns_off")["device_class"] == "timestamp"
+    assert "device_class" not in entity(example, "text_sensor", id="next_schedule_name")
+
+
+def test_the_player_reports_where_it_is_and_can_be_moved(example):
+    seek = action(example, "media_seek")
+    assert "id(sd_cache_source).seek(" in lambdas(seek)
+    assert {"Media Position", "Media Duration", "Now Playing", "Card Problem"} <= names(example)
+    assert "id(sd_cache_source).card_problem()" in lambdas(entity(example, "binary_sensor", name="Card Problem"))
+    assert "PositionReporter" in lambdas(example["interval"])
+
+
+def test_readings_are_told_when_they_change(example):
+    """What a timing run on a unit showed to be waste, and was taken out: Home Assistant is told a reading when it
+    changes, not every second."""
+    motion = example["hatch_accelerometer"]
+    filtered = [key for key, value in motion.items() if isinstance(value, dict) and value.get("filters")]
+    assert len(filtered) >= 2, filtered
+    assert example["logger"]["baud_rate"] == 921600
+    # Tried and taken out again, because the timing run showed no gain: the MP3 decoder's memory in internal RAM.
+    assert "buffer_memory" not in str(example.get("media_player")) and "buffer_memory" not in str(example.get("speaker"))
+
+
+# ---------- power ----------
+def test_every_report_that_makes_a_silent_failure_visible_is_asked_for(example):
+    assert {"Amplifier Problem", "Amplifier Enable Failures", "Charge Temperature Read Failures", "Power Fault Causes",
+            "Power Latch", "Sound Task Stuck", "Card Errors", "Card Free Space", "Button Bus Errors", "Button Read Failures",
+            "Motion Sensor Part", "Start Count", "Hardware Version", "Charger Reports Charging"} <= names(example)
+    power = example["hatch_plus_power"]
+    # The card is put away before the unit switches itself off.
+    assert "id(sd_cache_source).prepare_power_off();" in lambdas(power["on_before_power_off"])
+    # The start counter is written to flash at once: a unit that restarts again and again must still count.
+    boot = lambdas(example["esphome"]["on_boot"])
+    assert "global_preferences->sync();" in boot and "id(start_count).publish_state(count);" in boot
+
+
+@pytest.mark.parametrize("which", ["release", "bluetooth", "example", "gift"])
+def test_the_power_chip_is_never_programmed_and_the_memory_map_is_left_alone(which, request):
+    """Two settings no shipped config may switch on: writing the power chip's permanent memory, and the memory
+    layout that the original bootloader does not start."""
+    config = request.getfixturevalue(which)
+    assert config["hatch_plus_power"]["allow_nvm_programming"] is False
+    assert config["esp32"]["framework"]["advanced"]["sram1_as_iram"] is False
+
+
+# ---------- updates ----------
+def test_the_hatch_has_one_updater(release):
+    """ESPHome's own update platform is not in the image: nothing looks for updates, or installs one, but the entity
+    that checks."""
+    assert [u["platform"] for u in release["update"]] == ["hatch_update"]
+    updater = release["update"][0]
+    assert (updater["id"], updater["name"], updater["update_interval"]) == ("firmware_update", "Firmware", "12h")
+    # Nothing in the config makes it look on a schedule of its own, and no second source of firmware is named.
+    asked = []
+
+    def walk(node):
+        if isinstance(node, dict):
+            if "component.update" in node:
+                asked.append(node["component.update"])
+            for value in node.values():
+                walk(value)
+        elif isinstance(node, list):
+            for value in node:
+                walk(value)
+    walk(release)
+    assert all(a.get("id") != "firmware_update" for a in asked), asked
+    assert "firmware_source" not in str(release) and "http_request" not in [u["platform"] for u in release["update"]]
+
+
+# ---------- the Bluetooth speaker build ----------
+def test_the_bluetooth_build_is_the_release_image_with_the_speaker_mode_on_top(bluetooth, release, example):
+    assert "hatch_bluetooth" not in example and "hatch_bluetooth" not in release and "hatch_bluetooth" in bluetooth
+    mode = bluetooth["hatch_bluetooth"]
+    assert mode["name"] == "Hatch" and mode["id"] == "hatch_bt" and mode["timeout"] == "30min"
+    # The player has the speaker mode as one more source of sound.
+    assert "bluetooth_source" in entity(bluetooth, "media_player", id="player")["media_pipeline"]["sources"]
+    assert "bluetooth_source" not in entity(release, "media_player", id="player")["media_pipeline"]["sources"]
+    bottom = entity(bluetooth, "binary_sensor", id="btn_bottom")
+    # Three quick presses (a hold of three seconds is travel mode's), never a hold; the lock stops the switch.
+    presses = [click for click in bottom["on_multi_click"] if "switch_mode()" in lambdas(click)]
+    assert len(presses) == 1
+    downs = [step for step in presses[0]["timing"] if step["state"] is True]
+    assert [(step["min_length"], step["max_length"]) for step in downs] == [("0ms", "600ms")] * 3
+    assert "if (!id(hatch_controller).get_child_lock()) id(hatch_bt).switch_mode();" in lambdas(presses[0])
+    # While the speaker has the radio: the page leaves the Wi-Fi alone, a firmware on trial waits, the nightly update
+    # does not look.
+    assert "if (id(hatch_bt).is_bluetooth()) id(hatch_web_page).set_radio_taken(true);" in lambdas(bluetooth["esphome"]["on_boot"])
+    everything = lambdas(bluetooth)
+    assert "set_network_held(id(hatch_web_page).travel() || id(hatch_web_page).radio_taken())" in everything
+    assert "id(hatch_web_page).travel() || id(hatch_web_page).radio_taken()) return;" in everything

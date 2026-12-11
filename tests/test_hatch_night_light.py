@@ -3,6 +3,8 @@ from pathlib import Path
 import shutil
 import subprocess
 
+import pytest
+
 ROOT = Path(__file__).resolve().parents[1]
 
 
@@ -82,43 +84,37 @@ def test_audio_level(tmp_path):
     subprocess.run([str(executable)], check=True)
 
 
-def test_plus_config_has_the_effect_select():
-    config = (ROOT / "esphome/hatch-plus-example.yaml").read_text()
-    light = config.split("- platform: hatch_night_light")[1].split("\n- platform:")[0]
-    assert "  effect_select:\n    id: light_effect\n    name: Light Effect\n" in light
-    # hatch_plus asks the light itself which effect plays, and tells it, by number: the select and the switch are
-    # what Home Assistant sees of the same thing, and are not handed to hatch_plus.
-    assert "  output_id: night_light_output\n" in light
-    presets = config.split("\nhatch_plus:")[1]
-    assert "    night_light_id: night_light_output\n" in presets
-    assert "light_effect_select_id" not in presets and "rainbow_switch_id" not in presets
-    controller = (ROOT / "esphome/components/hatch_plus/hatch_plus_light.cpp").read_text()
-    assert "hatch_night_light::effects::KIND_COUNT == LIGHT_EFFECT_COUNT" in controller   # one numbering, checked at compile time
-    assert "current_option" not in controller.split("uint8_t HatchPlus::light_effect() const")[1].split("\n}")[0]
-    # The select's options are the effects in the order of the arithmetic's numbers, which are also the numbers a
-    # favourite stores (hatch_plus/favorites.h).
-    source = (ROOT / "esphome/components/hatch_night_light/light.py").read_text()
-    assert 'EFFECTS = ["None", "Rainbow", "Candle", "Ocean", "Breathing", "With the sound", "Aurora", "Sunset", "Twinkle"]' in source
-    maths = (ROOT / "esphome/components/hatch_night_light/effects_math.h").read_text()
-    assert 'NAMES[KIND_COUNT] = {"None", "Rainbow", "Candle", "Ocean", "Breathing", "With the sound", "Aurora", "Sunset", "Twinkle"}' in maths
-    favourites = (ROOT / "esphome/components/hatch_plus/favorites.h").read_text()
-    assert 'LIGHT_EFFECT_OPTIONS[LIGHT_EFFECT_COUNT] = {"None", "Rainbow", "Candle", "Ocean", "Breathing", "With the sound", "Aurora", "Sunset", "Twinkle"}' in favourites
+def test_one_numbering_of_the_effects_everywhere(tmp_path):
+    """The select's options (light.py), the arithmetic's names (effects_math.h) and the names a favourite's number
+    stands for (hatch_plus/favorites.h) are the same list in the same order: the two headers are compiled and asked,
+    and the select's list is the module's own. (The config's side of it: tests/test_configs_validated.py.)"""
+    esphome_components = pytest.importorskip("esphome.components", reason="ESPHome is not installed here")
+    if str(ROOT / "esphome/components") not in esphome_components.__path__:
+        esphome_components.__path__.append(str(ROOT / "esphome/components"))
+    from esphome.components.hatch_night_light import light
+    program = tmp_path / "names.cpp"
+    program.write_text("""#include <cstdio>
+#include "effects_math.h"
+#include "favorites.h"
+int main() {
+  using namespace esphome;
+  for (int i = 0; i < hatch_night_light::effects::KIND_COUNT; i++) std::printf("%s|", hatch_night_light::effects::NAMES[i]);
+  std::printf("\\n");
+  for (int i = 0; i < hatch_plus::LIGHT_EFFECT_COUNT; i++) std::printf("%s|", hatch_plus::LIGHT_EFFECT_OPTIONS[i]);
+  std::printf("\\n");
+  return 0;
+}
+""")
+    exe = tmp_path / "names"
+    subprocess.run([shutil.which("c++"), "-std=c++17", "-Wall", "-Wextra", "-Werror", "-I", str(ROOT / "esphome/components/hatch_night_light"),
+                    "-I", str(ROOT / "esphome/components/hatch_plus"), str(program), "-o", str(exe)], check=True)
+    maths, favourites = subprocess.run([str(exe)], check=True, capture_output=True, text=True).stdout.splitlines()
+    assert maths.rstrip("|").split("|") == favourites.rstrip("|").split("|") == list(light.EFFECTS)
+    assert light.EFFECTS[0] == "None" and len(light.EFFECTS) == 9
 
 
-def test_plus_config_has_the_rainbow_switch():
-    for name in ("hatch-plus-example.yaml",):
-        config = (ROOT / "esphome" / name).read_text()
-        light = config.split("- platform: hatch_night_light")[1].split("\n- platform:")[0]
-        assert "  rainbow_switch:\n    id: rainbow_switch\n    name: Rainbow\n" in light
-        # The switch is the light's own; hatch_plus reaches the rainbow, like every effect, through the light.
-        assert "    night_light_id: night_light_output\n" in config.split("\nhatch_plus:")[1]
-
-
-def test_plus_config_uses_the_night_light_component():
-    config = (ROOT / "esphome/hatch-plus-example.yaml").read_text()
-    assert "- platform: hatch_night_light\n  id: night_light\n" in config
-    assert "  - hatch_night_light\n" in config.split("external_components:")[1].split("i2c:")[0]
+def test_the_fade_is_made_in_light():
     header = (ROOT / "esphome/components/hatch_night_light/hatch_night_light.h").read_text()
-    # The fade is made in light: both ends through the original firmware's curve, mixed, and back.
+    # Both ends go through the original firmware's curve, are mixed, and go back.
     assert "create_default_transition() override" in header
     assert "light_of(this->state_, this->start_values_" in header and "curve::split(" in header

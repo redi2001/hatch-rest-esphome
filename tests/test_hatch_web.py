@@ -148,27 +148,6 @@ def test_the_simulator_builds(tmp_path):
     build(tmp_path, "sim_main.cpp", "sim")
 
 
-def test_the_web_package_fits_the_example_config():
-    """hatch-plus-web.yaml is a package on top of the example: every id it names must be there."""
-    import re
-    package = (ROOT / "esphome/hatch-plus-web.yaml").read_text()
-    example = (ROOT / "esphome/hatch-plus-example.yaml").read_text()
-    assert "hatch_web" not in example
-    body = "\n".join(line for line in package.splitlines() if not line.lstrip().startswith("#"))
-    block = body[body.index("hatch_web:"):]
-    named = dict(re.findall(r"^  (\w+_id): (\w+)$", block, re.M))
-    assert set(named) == {"controller_id", "light_id", "media_player_id", "source_id", "clock_light_id", "display_id", "display_text_id", "pulse_strength_id", "loop_switch_id", "clock_switch_id",
-                          "clock_follow_switch_id", "lock_switch_id", "rainbow_switch_id", "battery_id", "external_power_id", "wireless_power_id", "charging_id",
-                          "volume_limit_id", "amplifier_problem_id", "restart_reason_id", "start_count_id", "time_zone_id"}
-    for key, ident in named.items():
-        if ident.startswith("hatch_web_"):
-            assert re.search(rf"^ +id: {ident}$", body, re.M), key   # given an id by the package itself
-        else:
-            assert re.search(rf"^\s*-?\s*id: {ident}$", example, re.M), f"{key}: {ident} is not in the example config"
-    for sensor in ("battery_percent", "external_power_present", "wireless_voltage_present"):
-        assert f"  {sensor}:\n" in example and f"  {sensor}:\n" in body
-
-
 def test_requests_never_touch_the_hatch_from_the_web_servers_task():
     """The handler runs on the web server's own task with a small stack: it may only pass a request on and wait."""
     import re
@@ -283,21 +262,11 @@ def test_the_page_turns_itself_off_after_starts_that_do_not_last(tmp_path):
     assert loop.count("App.safe_reboot();") == 2
 
 
-def test_the_config_for_a_hatch_that_goes_to_another_house():
-    """It must not carry the builder's Wi-Fi, must offer its set-up Wi-Fi soon, and must have the page."""
-    gift = (ROOT / "esphome/hatch-gift-example.yaml").read_text()
-    body = "\n".join(line for line in gift.splitlines() if not line.lstrip().startswith("#"))
-    assert "!secret wifi_ssid" not in body and "!secret wifi_password" not in body and "hatch-home.yaml" not in body
-    assert "ssid: hatch-not-set-up" in body and "ap_timeout: 15s" in body and "setup_ap: true" in body
-    assert "web: !include hatch-plus-web.yaml" in body and "password: !secret gift_ap_password" in body
-    assert "first_login_password: hatchsetup" in body and "captive_portal:" not in body
-    assert "id(hatch_web_page).open_setup();" in body and "id: !extend btn_bottom" in body
-    # Chicago's time unless its people choose another on the page. Stated for both clocks, so it does not depend on
-    # where the image was built (a config that names none takes the zone of the machine that builds it).
-    assert body.count("timezone: America/Chicago") == 2 and "id: !extend ha_time" in body and "id: !extend sntp_time" in body
+def test_the_address_is_shown_once_the_hatch_is_on_the_wifi():
+    """A Hatch that goes to another house shows its address across the clock when it has joined the Wi-Fi, whenever
+    that is, not only at the start. (Its config: tests/test_configs_validated.py.)"""
     src = web_source()
     loop = src[src.index("void HatchWeb::loop()"):src.index("// ---------- the web server's task")]
-    # The address is shown once the Hatch is on the Wi-Fi, whenever that is, not only at the start.
     assert "connected_since_" in loop and "ip != this->address_shown_" in loop and "!this->ha_seen_" in loop
 
 
@@ -426,9 +395,7 @@ def test_the_hatchs_own_network_and_the_host_line_on_the_hatch():
 def test_the_set_up_wifi_stays_possible_on_a_hatch_never_added_to_home_assistant():
     """ESPHome closes the set-up Wi-Fi for good when its provisioning window ends. The release image's window is the
     longest the setting holds, which the installed ESPHome can never see as passed."""
-    release = (ROOT / "esphome/hatch-release.yaml").read_text()
-    body = "\n".join(line for line in release.splitlines() if not line.lstrip().startswith("#"))
-    assert "provisioning:\n  timeout: 4294967295ms\n" in body
+    # (That the release image asks for that window: tests/test_configs_validated.py.)
     try:
         import esphome
     except ImportError:
@@ -447,20 +414,9 @@ def test_the_set_up_wifi_stays_possible_on_a_hatch_never_added_to_home_assistant
     assert "cv.positive_not_null_time_period" in schema    # (there is no 0 for "never")
 
 
-def test_travel_mode_in_the_release_config_and_on_the_hatch():
+def test_travel_mode_on_the_hatch():
     """What the pure logic cannot show: that the thin layer is wired as agreed."""
-    release = (ROOT / "esphome/hatch-release.yaml").read_text()
-    body = "\n".join(line for line in release.splitlines() if not line.lstrip().startswith("#"))
-    assert "  travel_mode:\n    hatch_plus_power_id: plus_power_diagnostics\n    button_id: btn_bottom\n" in body
-    switch = body[body.index("  id: travel_mode\n"):body.index("  id: auto_update\n")]
-    # Kept by the Hatch itself, not by the switch: a restored "off" at a start would end travel mode.
-    assert "name: Travel Mode" in switch and "restore_mode: DISABLED" in switch and "set_travel(true)" in switch and "set_travel(false)" in switch
-    assert "- id: !extend wifi_indicator\n  away_id: travel_away\n" in body
-    # Starting over is as it was: the Rest's ten seconds, and the Rest+'s power button with the bottom button.
-    assert "if (millis() - down >= 10000) { down = 0; id(hatch_web_page).start_over(); }" in body
-    assert "const bool both = id(btn_bottom).state && held != 0 && now - held < 1500;" in body
-    # Two presses still show the address (or the set-up password) when not in travel mode.
-    assert "id(hatch_web_page).open_setup();" in body
+    # (How the release config wires it: tests/test_configs_validated.py.)
     src = web_source()
     begin = src[src.index("void HatchWeb::travel_begin_()"):src.index("void HatchWeb::travel_loop_()")]
     assert "!this->travel_power_->rest_board()" in begin
@@ -532,10 +488,9 @@ def test_the_page_in_a_browser(tmp_path):
     assert done.returncode == 0 and "ALL OK" in done.stdout, "\n".join(table + failed) or (done.stdout[-1500:] + done.stderr[-1500:])
 
 
-def test_the_original_firmwares_certificate_is_never_erased():
-    """What the original firmware kept stays through ordinary starts (it was erased at every start until 2026.12.46,
-    the unit's own certificate with it: the way back to the original's service was closed for those units). Starting
-    over forgets the original's Wi-Fi and settings and keeps its certificate (namespace NVSC)."""
+def test_what_the_original_firmware_kept_stays_through_a_start():
+    """What the original firmware kept in the settings store stays through ordinary starts. Starting over forgets the
+    original's Wi-Fi and settings and keeps its namespace NVSC."""
     src = (ROOT / "esphome/components/hatch_web/hatch_web.cpp").read_text()
     setup = src[src.index("void HatchWeb::setup()"):src.index("void HatchWeb::loop()")]
     assert "forget_stock_data_" not in setup
