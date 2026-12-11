@@ -1754,6 +1754,76 @@ void snooze_through_an_edit() {
 }  // namespace
 
 #ifndef HATCH_SCHEDULER_HARNESS_ONLY
+// "Next Schedule": the start that comes next and its moment, by the rules a minute is looked at with.
+static void next_start_rules() {
+  { // The rule by itself.
+    ComingEntry e{true, 0b0111110, 6, 0, 0};  // Monday to Friday at 06:00
+    assert(next_start(&e, 1, 2, 5 * 60).index == 0 && next_start(&e, 1, 2, 5 * 60).minutes == 60);
+    assert(next_start(&e, 1, 2, 5 * 60).minute_of_day == 360);
+    assert(next_start(&e, 1, 2, 6 * 60).minutes == 1440);              // its own minute is being had: tomorrow's
+    assert(next_start(&e, 1, 6, 6 * 60 + 1).minutes == 3 * 1440 - 1);  // Friday after it: Monday's
+    assert(next_start(&e, 1, 7, 0).minutes == 2 * 1440 + 360);         // Saturday midnight
+    assert(next_start(&e, 1, 0, 0).index == -1 && next_start(&e, 1, 8, 0).index == -1 && next_start(&e, 1, 2, 1440).index == -1);
+    e.leave_out = 1; assert(next_start(&e, 1, 2, 5 * 60).minutes == 1440 + 60 && next_start(&e, 1, 2, 5 * 60).leave_out == 1);
+    e.leave_out = 4; assert(next_start(&e, 1, 2, 5 * 60).minutes == 4 * 1440 + 60);   // Friday's
+    e.leave_out = 5; assert(next_start(&e, 1, 2, 5 * 60).minutes == WEEK_MINUTES + 60);
+    e.leave_out = 0; e.runs = false; assert(next_start(&e, 1, 2, 5 * 60).index == -1);
+    e.runs = true; e.days = 0; assert(next_start(&e, 1, 2, 5 * 60).index == -1);
+    e.days = 127; e.hour = 24; assert(next_start(&e, 1, 2, 5 * 60).index == -1);
+    const ComingEntry three[3] = {{true, 127, 19, 0, 0}, {true, 127, 6, 0, 0}, {true, 127, 6, 0, 0}};
+    assert(next_start(three, 3, 2, 12 * 60).index == 0 && next_start(three, 3, 2, 12 * 60).minutes == 420);
+    assert(next_start(three, 3, 2, 20 * 60).index == 1 && next_start(three, 3, 2, 20 * 60).minutes == 600);  // of two in a minute, the lower
+    // The moment: from the start of the minute the wall clock is in; moved where the clock changes in between.
+    assert(start_moment_ms(90000, 2) == 180000);
+    const uint64_t x = 1796990400000ULL;
+    assert(settle_moment_ms(x, 360, 360) == x && settle_moment_ms(x, 360, -1) == x);
+    assert(settle_moment_ms(x, 360, 420) == x - 3600000 && settle_moment_ms(x, 360, 300) == x + 3600000);
+    assert(settle_moment_ms(x, 30, 1410) == x + 3600000 && settle_moment_ms(x, 1410, 30) == x - 3600000);  // over midnight
+    assert(moment_text(0) == "1970-01-01T00:00:00+00:00" && moment_text(1796990400) == "2026-12-11T12:00:00+00:00");
+  }
+  { // On the scheduler: what would not start is passed over.
+    Hatch h;
+    h.favorite(4);
+    h.alarm(6, 5);
+    assert(h.scheduler.next_start().index == -1);                       // no schedule
+    assert(h.scheduler.put_schedule(0, h.at(19, 30, 4, 120)) && h.scheduler.put_schedule(1, h.at(6, 30, 6, 0)));
+    assert(h.scheduler.next_start().index == -1);                       // the time is not known
+    h.scheduler.set_local_time(2, 19 * 60);
+    NextStart n = h.scheduler.next_start();
+    assert(n.index == 0 && n.minutes == 30 && n.minute_of_day == 19 * 60 + 30 && n.leave_out == 0);
+    h.scheduler.set_local_time(2, 20 * 60);
+    n = h.scheduler.next_start(); assert(n.index == 1 && n.minutes == 630);
+    h.alarms = false;                                                   // a wake-up alarm while alarms are off
+    n = h.scheduler.next_start(); assert(n.index == 0 && n.minutes == 1410);
+    h.alarms = true;
+    assert(h.scheduler.set_schedule_skip(1, 1));                        // "not tomorrow"
+    n = h.scheduler.next_start(); assert(n.index == 0 && n.minutes == 1410);
+    assert(h.scheduler.set_schedule_skip(0, 1));                        // both: the alarm's of the day after is sooner
+    n = h.scheduler.next_start(); assert(n.index == 1 && n.minutes == 630 + 1440 && n.leave_out == 1);
+    assert(h.scheduler.set_schedule_skip(0, 0) && h.scheduler.set_schedule_skip(1, 0));
+    assert(h.scheduler.set_schedule_paused(1, true));
+    n = h.scheduler.next_start(); assert(n.index == 0 && n.minutes == 1410);
+    assert(h.scheduler.set_schedule_paused(1, false));
+    h.favorites.favorites[6].used = 0;                                  // its favourite is gone
+    n = h.scheduler.next_start(); assert(n.index == 0 && n.minutes == 1410);
+    h.favorites.favorites[6].used = 1;
+    n = h.scheduler.next_start(); assert(n.index == 1 && n.minutes == 630);
+  }
+  { // Started ahead of its time: its own minute today will pass without a start, so the next is tomorrow's.
+    Hatch h;
+    h.favorite(4);
+    assert(h.scheduler.put_schedule(0, h.at(19, 30, 4, 120)));
+    h.tick(19, 0);
+    assert(h.scheduler.next_start().minutes == 30);
+    assert(h.scheduler.start_next_schedule());
+    NextStart n = h.scheduler.next_start();
+    assert(n.index == 0 && n.minutes == 1440 + 30 && n.leave_out == 1);
+    h.clock += 30 * MINUTE;
+    h.tick(19, 30);                                                     // "already"
+    n = h.scheduler.next_start(); assert(n.index == 0 && n.minutes == 1440 && n.leave_out == 0);
+  }
+}
+
 int main() {
   on_the_minute();
   missed_minute();
@@ -1779,6 +1849,7 @@ int main() {
   sound_by_hand();
   start_cut_short();
   snooze_through_an_edit();
+  next_start_rules();
   std::printf("scheduler: ok\n");
   return 0;
 }

@@ -66,7 +66,7 @@ assert.deepEqual(stockRead(padded.subarray(7)).ring, read.ring);
 
 // ---- what is not such a file ----
 assert.throws(() => stockRead(new Uint8Array([8])), /cut short/, 'the one byte that 2026.12.42 to .48 handed over');
-assert.throws(() => stockRead(new TextEncoder().encode('{"favorites":[2,5]}')), /not the original firmware's favourites file/);
+assert.throws(() => stockRead(new TextEncoder().encode('{"favorites":[2,5]}')), /not the original firmware's favorites file/);
 assert.throws(() => stockRead(file.subarray(0, 4000)), /cut short/, 'a file that ends inside a step');
 assert.throws(() => stockRead(file.subarray(0, file.length - 30)), /cut short/, 'a file that ends inside the ring\'s order');
 { const bad = file.slice(); u16(bad, 4 + 8 + 4 + 0x0c, 11); assert.throws(() => stockRead(bad), /not readable/, 'more steps than the firmware writes'); }

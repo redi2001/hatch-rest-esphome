@@ -1,4 +1,4 @@
-/* ---------- the favourites the original firmware kept on the card (nothing of the page in it) ---------- */
+/* ---------- the favorites the original firmware kept on the card (nothing of the page in it) ---------- */
 // The original firmware keeps its routines and the order of the top ring in one file on the card, RDL_data.ini: a
 // version string and then its records as it holds them in memory, numbers low byte first. The Hatch hands the file
 // over as it is (GET /api/stock); this reads it. The layout is from the owner's analysis of stock 7.1.650
@@ -7,7 +7,7 @@
 //   u32 n, n bytes     the version, NUL-terminated ("7.1.650")
 //   u32                routines
 //   each routine       23 bytes: u64 id at 0, u16 steps at 0x0c (10 at most); then its steps, 0xba0 bytes each
-//   each step          0x06 u16 what a tap does (0x0200 next step, 0x0080 next favourite)
+//   each step          0x06 u16 what a tap does (0x0200 next step, 0x0080 next favorite)
 //                      0x2c u32 colour id (9997: the built-in rainbow), 0x30 u16 colours in the series (20 at most),
 //                      0x3a u16 brightness, 0x3c u32 seconds, 0x44 u32 until (0 for good, 1 timed, 2 the track's end),
 //                      0x48 + 12 k: r g b w as u16 and u32 seconds
@@ -20,22 +20,22 @@ const STOCK = { ROUTINE: 23, STEP: 0xba0, STEPS_MAX: 10, SERIES_MAX: 20, TRIGGER
 // for a file that is not one, is cut short, or says more than the firmware ever writes.
 function stockRead(bytes) {
   const v = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength), size = bytes.byteLength;
-  const need = (at, n) => { if (at < 0 || at + n > size) throw new Error("The saved favourites are cut short"); };
+  const need = (at, n) => { if (at < 0 || at + n > size) throw new Error("The saved favorites are cut short"); };
   const u16 = (at) => (need(at, 2), v.getUint16(at, true)), u32 = (at) => (need(at, 4), v.getUint32(at, true));
   // Ids are 64 bits; those the app gives fit a JavaScript number, and one is written as text so that none is rounded.
   const id = (at) => { need(at, 8); const hi = v.getUint32(at + 4, true), lo = v.getUint32(at, true); return hi ? `${hi.toString(16)}${lo.toString(16).padStart(8, "0")}` : lo.toString(16); };
   const text = (at, max) => { need(at, max); let s = ""; for (let i = 0; i < max && bytes[at + i]; i++) s += String.fromCharCode(bytes[at + i]); return s; };
   const n = u32(0);
-  if (n < 2 || n > 32) throw new Error("This is not the original firmware's favourites file");
+  if (n < 2 || n > 32) throw new Error("This is not the original firmware's favorites file");
   const version = text(4, n);
-  if (!/^\d+\.\d+\.\d+/.test(version)) throw new Error("This is not the original firmware's favourites file");
+  if (!/^\d+\.\d+\.\d+/.test(version)) throw new Error("This is not the original firmware's favorites file");
   let at = 4 + n;
   const count = u32(at); at += 4;
-  if (count > 64) throw new Error("The saved favourites are not readable");
+  if (count > 64) throw new Error("The saved favorites are not readable");
   const routines = [];
   for (let r = 0; r < count; r++) {
     const steps = u16(at + 0x0c), routine = { id: id(at), steps: [] };
-    if (steps > STOCK.STEPS_MAX) throw new Error("The saved favourites are not readable");
+    if (steps > STOCK.STEPS_MAX) throw new Error("The saved favorites are not readable");
     at += STOCK.ROUTINE;
     for (let s = 0; s < steps; s++, at += STOCK.STEP) {
       need(at, STOCK.STEP);
@@ -49,7 +49,7 @@ function stockRead(bytes) {
   }
   const triggers = u32(at); at += 4 + STOCK.TRIGGER * triggers;
   const ringed = u32(at); at += 4;
-  if (ringed > 64) throw new Error("The saved favourites are not readable");
+  if (ringed > 64) throw new Error("The saved favorites are not readable");
   const ring = [];
   for (let i = 0; i < ringed; i++, at += 16) ring.push(id(at));
   return { version, routines, ring };

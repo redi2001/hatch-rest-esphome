@@ -226,10 +226,10 @@ bool HatchPlus::set_favorite_clock(int index, float brightness) {
 }
 // A favourite as a person would name it: its name, else its place on the ring.
 std::string HatchPlus::favorite_label_for_(int index) const {
-  if (!valid_index(index)) return "a favourite";
+  if (!valid_index(index)) return "a favorite";
   const auto &f = store_.favorites[index];
   if (f.name[0] != 0) return std::string("\u201c") + f.name + "\u201d";
-  return "favourite " + std::to_string(index + 1);
+  return "favorite " + std::to_string(index + 1);
 }
 // What the clock shows for a favourite: a named preset's name, else its place on the touch ring (1, 2, 3 ...); with
 // stock interaction and a ring whose size an editor has set, always the place for a slot on that ring. The

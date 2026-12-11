@@ -20,7 +20,7 @@ What the stock Hatch firmware is made of. Source paths come from embedded `__FIL
 | `tasks/Bluetooth` | BLE GATT server for setup/provisioning (Bluedroid) |
 | `tasks/IoT_task` | AWS IoT over coreMQTT: shadow-like state, routine/RDL parser, ALS data publish |
 | `tasks/OTA_task`, `helpers/OTA_Helpers` | OTA from `firmware.hatchbaby.com`, rollback "three-pings" validation |
-| `tasks/SRoutine_task`, `helpers/Routine_helpers` | Routines: light + sound steps, favourites, button controls |
+| `tasks/SRoutine_task`, `helpers/Routine_helpers` | Routines: light + sound steps, favorites, button controls |
 | `tasks/Command` | Serial/BLE command interface (e.g. `TLRdd`, `Sc%2hx%2hx%2hx%2hx` raw color, factory tests) |
 | `icmp_ping/` | Connectivity checks |
 

@@ -240,6 +240,51 @@ void HatchPlus::publish_changes_() {
   // One a tick: each line is a state of its own for Home Assistant.
   std::string line;
   if (publish_decision_ && next_schedule_decision(line)) publish_decision_(line);
+  publish_moments_();
+}
+bool HatchPlus::next_schedule(int &index, uint64_t &at_ms) {
+  const uint64_t wall = wall_clock();
+  if (wall == 0 || !clock_now().valid) return false;
+  const NextStart next = scheduler_.next_start();
+  if (next.index < 0) return false;
+  index = next.index;
+  at_ms = start_moment_ms(wall, next.minutes);
+  if (local_minute_at_) at_ms = settle_moment_ms(at_ms, next.minute_of_day, local_minute_at_(at_ms));
+  return true;
+}
+bool HatchPlus::skip_next_schedule() {
+  const NextStart next = scheduler_.next_start();
+  return next.index >= 0 && next.leave_out < 60 && set_schedule_skip(next.index, next.leave_out + 1);
+}
+// When the next schedule starts and when what is on turns off, each told when it changes. The next schedule is
+// worked out every fifth second (and at once the first time); the end is told again when it moves by more than two
+// seconds, so that the clock's own small steps do not make a new state of it.
+void HatchPlus::publish_moments_() {
+  if (!publish_next_ && !publish_next_name_ && !publish_turns_off_) return;
+  const bool first = !moments_published_;
+  moments_published_ = true;
+  if (first || ++moments_tick_ >= 5) {
+    moments_tick_ = 0;
+    int index = -1;
+    uint64_t at_ms = 0;
+    std::string when, name;
+    if (next_schedule(index, at_ms)) {
+      when = moment_text(at_ms / 1000u);
+      const auto &favorite = store_.favorites[schedules_.entries[index].slot];
+      name.assign(favorite.name, strnlen(favorite.name, sizeof(favorite.name)));
+    }
+    if (publish_next_ && (first || when != sent_next_)) publish_next_(when);
+    if (publish_next_name_ && (first || name != sent_next_name_)) publish_next_name_(name);
+    sent_next_ = when;
+    sent_next_name_ = name;
+  }
+  if (!publish_turns_off_) return;
+  const uint64_t wall = wall_clock();
+  const uint64_t off = scheduler_.end_set() && wall != 0 ? (wall + off_in_ms()) / 1000u : 0;
+  const uint64_t moved = off > sent_turns_off_ ? off - sent_turns_off_ : sent_turns_off_ - off;
+  if (!first && (off == sent_turns_off_ || (off != 0 && sent_turns_off_ != 0 && moved <= 2))) return;
+  sent_turns_off_ = off;
+  publish_turns_off_(off != 0 ? moment_text(off) : std::string());
 }
 bool HatchPlus::next_schedule_decision(std::string &text) {
   ScheduleDecision d{};
@@ -380,7 +425,7 @@ void HatchPlus::loop() {
     const float floor = stock_floor(v.get_color_brightness() * v.get_red(), v.get_color_brightness() * v.get_green(),
                                     v.get_color_brightness() * v.get_blue(), v.get_white());
     light_->make_call().set_brightness(to_stock_brightness(v.get_brightness(), floor)).set_transition_length(0).perform();
-    ESP_LOGI(TAG, "Stored favourites and the light's brightness are now on the original firmware's scale");
+    ESP_LOGI(TAG, "Stored favorites and the light's brightness are now on the original firmware's scale");
   }
   light_sound_.fade_loop();  // Before the lock check: Home Assistant can apply a favourite on a locked Hatch.
   scheduler_.snooze_loop();

@@ -92,7 +92,7 @@ buttons:
 - `tap: none` on the touch button disables preset cycling.
 - `tap: night_light` gives that button a light of its own, as on the original; `toggle_light` switches the main
   light instead.
-- No button saves or deletes favourites in the shipped config: they are kept from the page or Home Assistant.
+- No button saves or deletes favorites in the shipped config: they are kept from the page or Home Assistant.
   `hold: manage_preset` adds that to one button (one only; it requires the `presets` entity references).
 
 | Gesture | Result |
@@ -132,6 +132,9 @@ Package `hatch-plus-web.yaml`: [web-page.md](web-page.md).
 | **Light Effect** (select) | None, Rainbow, Candle, Ocean, Breathing, Aurora, Sunset, Twinkle or With the sound (brightness follows whatever plays, depth by **Pulse Strength**); one plays at a time. The **Rainbow** switch is on while the rainbow is the one |
 | **Time Zone** (text sensor, diagnostic) | the timezone in use and where it came from: [Timezone](web-page.md#timezone) |
 | **Schedule Decision** (text sensor) | what became of each schedule whose minute came: [the list](web-page.md#with-home-assistant) |
+| **Next Schedule** (timestamp), **Next Schedule Name** | when the next schedule starts and the favorite it starts, by the Hatch's own rules: a paused schedule, a skipped start and a wake-up alarm while alarms are off are passed over. Unknown when there is none or the Hatch does not know the time |
+| **Turns Off** (timestamp) | when what is on now turns off: the end of a schedule's length, of a favorite's own time or of a timer. Unknown when nothing is set to end |
+| **Start Next Schedule**, **Skip Next Schedule** (buttons) | start: the schedule due within the next six hours starts now and ends when it would have (never a wake-up alarm; the action `schedule_start_next`). Skip: the start that Next Schedule shows is left out once |
 | **Routine Step** (sensor) | the step of the routine that is on, -1 for none |
 | **Alarm Snooze** (sensor) | the minutes a snooze would give the alarm that is on now; 0 when there is none |
 | **Alarm Snoozed For** (sensor) | the whole minutes until a snoozed alarm is back, rounded up; 0 when none is snoozed |

@@ -14,6 +14,7 @@
 #include <initializer_list>
 #include <cstring>
 #include <string>
+#include <vector>
 using namespace esphome;
 using namespace esphome::hatch_plus;
 static const uint32_t MIN = 60000;
@@ -348,6 +349,54 @@ int main(int argc, char **) {
     assert(s.starts == 1 && s.silent_ms == 0 && s.volume_most <= VOLUME + 0.001f);
     assert(s.ended && s.ended_ms >= -2000 && s.ended_ms <= 3000 && s.light_off_at_end);
     assert(ends_with(s.decision, " ended"));
+  }
+  { // What Home Assistant is told as moments: the next schedule with its name, and when what is on turns off.
+    // Each is told when it changes, not every second.
+    preferences = Preferences{}; clock_ms += 200000;
+    ResumeRecord note{}; RoutineResume routine{}; MinuteMark mark{}; NoteTime noted{}; ScheduleNote sched{}; RunNote run_note{};
+    DecisionNote decided{};
+    const uint32_t at = 19 * 60 * MIN;
+    true_ms = at - 90000;
+    struct Told { std::vector<std::string> said; void publish_state(const std::string &text) { said.push_back(text); } } next, name, off;
+    Rig r(&note, &routine, &mark, &noted, &sched, &run_note, &decided, true);
+    r.controller.set_next_schedule_sensor(&next); r.controller.set_next_schedule_name_sensor(&name); r.controller.set_turns_off_sensor(&off);
+    ring::Stores st{r.controller.favorite_store(), r.controller.schedule_store()};
+    ring::When w; w.days = 127; w.hour = 19; w.minute = 0; w.minutes = 10;
+    assert(ring::schedule_put(st, -1, fav("Night", "hatch-library:///rain.wav", VOLUME), w) == ring::Result::OK);
+    assert(r.controller.replace_stores(st.favorites, st.schedules));
+    r.repeat.state = true;
+    int index = -1; uint64_t moment = 0;
+    // The clock has not been set: nothing is known, and that is told once.
+    r.second(); r.second();
+    assert(!r.controller.next_schedule(index, moment) && !r.controller.skip_next_schedule());
+    assert(next.said == std::vector<std::string>{""} && name.said == std::vector<std::string>{""} && off.said == std::vector<std::string>{""});
+    r.controller.mark_clock_set();
+    for (int i = 0; i < 7; i++) r.second();
+    const uint64_t start = (WALL0 + at) / 1000u;   // 19:00 today
+    assert(r.controller.next_schedule(index, moment) && index == 0 && moment == start * 1000u);
+    assert(next.said.size() == 2 && next.said.back() == moment_text(start) && name.said.size() == 2 && name.said.back() == "Night");
+    assert(off.said.size() == 1);
+    // 19:00:30: it has started. The next is tomorrow's, and what is on turns off at 19:10.
+    while (true_ms < at + 30000) r.second();
+    assert(r.player.playing);
+    assert(next.said.size() == 3 && next.said.back() == moment_text(start + 86400) && name.said.size() == 2);
+    assert(off.said.size() == 2);
+    bool at_its_end = false;
+    for (int d = -2; d <= 2; d++) at_its_end = at_its_end || off.said.back() == moment_text(start + 600 + d);
+    assert(at_its_end);
+    for (int i = 0; i < 90; i++) r.second();       // nothing new to say for a minute and a half
+    assert(next.said.size() == 3 && off.said.size() == 2);
+    // "Skip Next Schedule": tomorrow's is left out, the one after it is next; a second press leaves that out too.
+    assert(r.controller.skip_next_schedule() && r.controller.schedule_store().entries[0].skip == 1);
+    for (int i = 0; i < 6; i++) r.second();
+    assert(next.said.size() == 4 && next.said.back() == moment_text(start + 2 * 86400));
+    assert(r.controller.skip_next_schedule() && r.controller.schedule_store().entries[0].skip == 2);
+    assert(r.controller.set_schedule_skip(0, 0));
+    for (int i = 0; i < 6; i++) r.second();
+    assert(next.said.back() == moment_text(start + 86400));
+    // Its ten minutes are over: nothing is set to end.
+    while (true_ms < at + 10 * MIN + 30000) r.second();
+    assert(!r.player.playing && off.said.size() == 3 && off.said.back().empty());
   }
   std::printf("restart clock: ok\n");
   return 0;

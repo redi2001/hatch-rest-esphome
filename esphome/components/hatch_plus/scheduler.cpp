@@ -464,7 +464,7 @@ bool Scheduler::run_minute_(int day_of_week, int hour, int minute, uint32_t loca
       }
     }
     if (!store_.favorites[e.slot].used) {
-      ESP_LOGW(TAG, "Schedule for %02d:%02d skipped: favourite %d is empty", hour, minute, static_cast<int>(e.slot));
+      ESP_LOGW(TAG, "Schedule for %02d:%02d skipped: favorite %d is empty", hour, minute, static_cast<int>(e.slot));
       decide_(index, local_date, hour, minute, Decision::EMPTY);
       continue;
     }
@@ -497,6 +497,19 @@ void Scheduler::start_due_(Due &due) {
   decide_(d.index, d.local_date, d.hour, d.minute, started ? Decision::STARTED : Decision::FAILED);
   // One that runs once pauses itself now that it has run (kept: it can be switched on again).
   if (started) use_once_(d.index);
+}
+NextStart Scheduler::next_start() {
+  ComingEntry coming[SCHEDULE_COUNT]{};
+  for (size_t index = 0; index < SCHEDULE_COUNT; index++) {
+    const auto &e = schedules_.entries[index];
+    if (!e.used || e.paused || !store_.favorites[e.slot].used) continue;
+    RoutinePlan plan{};
+    if (act_.plan_of(store_.favorites[e.slot], plan) && plan.wake_alarm && !act_.alarms_enabled()) continue;
+    // Started ahead of its time: its own minute passes without a start, and uses up a skip if one was asked for.
+    const bool had = skip_start_set_[index] && static_cast<int32_t>(act_.now_ms() - skip_start_until_[index]) < 0;
+    coming[index] = ComingEntry{true, e.days, e.hour, e.minute, static_cast<uint8_t>(had && e.skip == 0 ? 1 : e.skip)};
+  }
+  return hatch_plus::next_start(coming, SCHEDULE_COUNT, local_day_, local_minute_);
 }
 bool Scheduler::start_next_schedule() {
   if (local_day_ < 1 || local_day_ > 7) return false;

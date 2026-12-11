@@ -156,7 +156,7 @@ function entries() {
   entriesFor = S.files; recsFor = S.recs; entriesCache = basics.concat(rest);
   return entriesCache;
 }
-/* ---------- the favourites the Hatch app left on the card, offered for the touch ring ---------- */
+/* ---------- the favorites the Hatch app left on the card, offered for the touch ring ---------- */
 // S.stock: null (not asked), { busy }, { none }, { error }, or { items: [stockItem() + added] } in the ring's old order.
 async function stockLoad() {
   if (S.stock && S.stock.busy) return;
@@ -192,5 +192,5 @@ const stockLines = () => {
   const rows = !k || !k.items ? "" : k.items.map((it, i) => `<div class="line"><span class="two">${esc(it.name)}<small>${stepText(it.step)}${it.plan.extra.length ? ` · ${it.plan.extra.length + 1} steps` : ""}${it.more ? ` · ${it.more} more left out` : ""}${it.missing.length ? ` · not on the card: ${esc(it.missing.join(", "))}` : ""}</small></span>
       <button class="small ${it.added ? "" : "on"}" data-a="stock-add" data-v="${i}" ${it.added ? "disabled" : ""}>${it.added ? "Added" : "Add"}</button></div>`).join("")
     + (k.items.filter((x) => !x.added).length > 1 ? '<button class="ghost wide" data-a="stock-add" data-v="-1">Add all to the touch ring</button>' : "");
-  return `<div class="line"><span class="two">Hatch app favourites<small>${state}</small></span><button class="small" data-a="stock-read" ${k && k.busy ? "disabled" : ""}>Read</button></div>${rows}`;
+  return `<div class="line"><span class="two">Hatch app favorites<small>${state}</small></span><button class="small" data-a="stock-read" ${k && k.busy ? "disabled" : ""}>Read</button></div>${rows}`;
 };

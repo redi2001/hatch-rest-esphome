@@ -134,6 +134,10 @@ through two actions (`hatch-plus-web.yaml`; both give a reply, so they are calle
 
 A save stores values: nothing is lit or played. The answers are the page's, byte for byte.
 
+**Next Schedule** and **Turns Off** are timestamps for dashboards and automations (when the next schedule starts,
+when what is on ends), and two buttons start or skip the next schedule:
+[entities](rest-plus-2-esphome.md#more-entities-and-actions).
+
 Two sensors say what the Hatch is doing with them:
 
 - **Schedule Decision**: one line for every schedule whose minute comes and for what becomes of a run,

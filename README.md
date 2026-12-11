@@ -43,7 +43,7 @@ Blueprints for your own automations on the buttons:
 | Blueprint | |
 |---|---|
 | Rest+ buttons: tap, hold, double and triple press on all seven | [![Import](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2Fredi2001%2Fhatch-rest-esphome%2Fblob%2Fhome%2Fblueprints%2Fautomation%2Fhatch-rest-plus-2%2Fbuttons.yaml) |
-| Touch ring favourites, for [the original Rest firmware](docs/original-rest-firmware.md#touch-ring-blueprint) | [![Import](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2Fredi2001%2Fhatch-rest-esphome%2Fblob%2Fhome%2Fblueprints%2Fautomation%2Fhatch-rest%2Ftouch-ring-favorites.yaml) |
+| Touch ring favorites, for [the original Rest firmware](docs/original-rest-firmware.md#touch-ring-blueprint) | [![Import](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2Fredi2001%2Fhatch-rest-esphome%2Fblob%2Fhome%2Fblueprints%2Fautomation%2Fhatch-rest%2Ftouch-ring-favorites.yaml) |
 
 ## Rest and Rest+
 
@@ -78,7 +78,7 @@ A fork that stands on two people's work:
 - **[martinemde/hatch-riot-re](https://github.com/martinemde/hatch-riot-re)**: ported it to the Rest+ and wrote the
   Bluetooth flasher that installs without opening the unit.
 
-This repository adds the on-device favourites and schedules, the Hatch's own page, signed self-update with its
+This repository adds the on-device favorites and schedules, the Hatch's own page, signed self-update with its
 safety nets, and one image for both models ([details](docs/fork-changes.md)).
 
 ## Licence

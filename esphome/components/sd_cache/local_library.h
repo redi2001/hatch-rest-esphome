@@ -147,7 +147,7 @@ inline std::string read_stock_routines(const std::string &base, std::string &out
     const std::string full = base + path;
     struct stat st;
     if (stat(full.c_str(), &st) != 0 || !S_ISREG(st.st_mode) || st.st_size <= 0) continue;
-    if (size_t(st.st_size) > STOCK_ROUTINES_MAX) return "The saved favourites are too big to read";
+    if (size_t(st.st_size) > STOCK_ROUTINES_MAX) return "The saved favorites are too big to read";
     const int fd = open(full.c_str(), O_RDONLY);
     if (fd < 0) continue;
     out.resize(size_t(st.st_size));
@@ -160,13 +160,13 @@ inline std::string read_stock_routines(const std::string &base, std::string &out
     close(fd);
     if (got != out.size()) {
       out.clear();
-      return "The saved favourites could not be read";
+      return "The saved favorites could not be read";
     }
     // (A Hatch that was never given any keeps a file of a byte or two: then the backup copy is tried.)
     if (out.size() >= 16) return "";
     out.clear();
   }
-  return "This Hatch has no favourites saved by the Hatch app";
+  return "This Hatch has no favorites saved by the Hatch app";
 }
 
 // The most one read() hands over. ESPHome cuts the JSON of an action's reply at 5120 bytes (json_util.cpp,

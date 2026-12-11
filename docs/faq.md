@@ -8,12 +8,12 @@ serves both. The others: [other Hatch models](#other-hatch-models).
 No. It installs over Bluetooth and Wi-Fi from a computer: [Installing on a stock Hatch](install.md).
 
 **Do I need Home Assistant?**
-No. The Hatch has its own page and keeps its favourites and schedules itself. Home Assistant is there if you want
+No. The Hatch has its own page and keeps its favorites and schedules itself. Home Assistant is there if you want
 it.
 
 **Do I need the Home Assistant card?**
 No. In Home Assistant the Hatch is an ESPHome device: a light, a media player, switches, sensors and actions
-(`favorite_play` starts a saved favourite by its number). The card puts the touch ring's and the schedules' editors
+(`favorite_play` starts a saved favorite by its number). The card puts the touch ring's and the schedules' editors
 on a dashboard; the Hatch's own page has the same.
 
 **Does it play from Music Assistant?**
@@ -34,8 +34,8 @@ the Hatch. Where this stands: [not done yet](#not-done-yet).
 **Do the sounds stay?**
 Yes. What is on the Hatch's card stays there and shows in the list.
 
-**Do my favourites from Hatch's app come along?**
-Yes, from 2026.12.50: Settings, Sound and buttons, Hatch app favourites, Read, then Add. Each favourite's colors,
+**Do my favorites from Hatch's app come along?**
+Yes, from 2026.12.50: Settings, Sound and buttons, Hatch app favorites, Read, then Add. Each favorite's colors,
 sounds and volumes come over, up to three steps. Schedules are set up again on the Hatch's page.
 
 **Does it need the internet?**
@@ -75,11 +75,6 @@ Assistant card, or send a voice memo from your phone's files.
 **The battery no longer holds a charge.**
 The Hatch works as long as it stays plugged in. The battery is one cylindrical 3.7 V lithium-ion cell on a three-wire
 plug: [Your Hatch](your-hatch.md).
-
-**Settings, About says "Hatch's own certificate: Not on this Hatch".**
-Versions before 2026.12.48 erased what Hatch's firmware had saved on the Hatch, the certificate that names it to
-Hatch's cloud among it. From 2026.12.48 all of that is left alone and About says "Kept". This firmware does not use
-it.
 
 **Is the battery level exact?**
 On battery it uses the original firmware's scale from the battery's voltage, in steps of 5. While charging it is an

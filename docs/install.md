@@ -12,8 +12,8 @@ both models. You start the flasher; its page then guides you.
   firmware 7.1.503 or newer. Older stock turns the install down: set the Hatch up once in Hatch's app, let the app
   update it, then come back.
 
-The sounds on the Hatch stay. The favourites made in Hatch's app can be brought over to the touch ring afterwards
-(Settings, Sound and buttons, Hatch app favourites). Its schedules are set up again on the Hatch's page.
+The sounds on the Hatch stay. The favorites made in Hatch's app can be brought over to the touch ring afterwards
+(Settings, Sound and buttons, Hatch app favorites). Its schedules are set up again on the Hatch's page.
 
 ## 1. Start the flasher
 

@@ -45,13 +45,13 @@ brings back the stock touch ring in Home Assistant (2024.10 or later).
 
 | Gesture | Action |
 |---|---|
-| Tap | the favourite (a scene or script) after the one used most recently. With light and speaker both off, a tap starts from the first favourite (configurable: resume the last one, or go to the next) |
+| Tap | the favorite (a scene or script) after the one used most recently. With light and speaker both off, a tap starts from the first favorite (configurable: resume the last one, or go to the next) |
 | Touch and hold 1 s | light and sound off |
 
 | Input | |
 |---|---|
-| Touch sensor, light, media player, favourites | required |
+| Touch sensor, light, media player, favorites | required |
 | Toddler Lock switch | optional: the ring is ignored while it is on |
-| Display Text entity and Show Clock switch | optional: the clock shows the favourite's number on a tap and "Off" on a hold |
+| Display Text entity and Show Clock switch | optional: the clock shows the favorite's number on a tap and "Off" on a hold |
 
 A scene can set the light plus the speaker's volume and media; use a script for anything else.

@@ -51,6 +51,7 @@
 #include "decisions.h"
 #include "favorites.h"
 #include "light_snapshot.h"
+#include "next_start.h"
 #include "routine.h"
 #include "schedules.h"
 #include "timers.h"
@@ -201,6 +202,10 @@ class Scheduler {
   void minute_tick(int day_of_week, int hour, int minute, uint32_t local_date);
   bool next_decision(ScheduleDecision &d) { return decisions_.pop(d); }
   bool start_next_schedule();
+  // The start that comes next, by the rules a minute is looked at with: not a paused entry, not one whose favourite
+  // is gone, not a wake-up alarm while alarms are off, and not the starts a skip (or a start made ahead of its
+  // time) leaves out. Whether something playing will make it wait is not known before its minute.
+  NextStart next_start();
 
   // The end that is coming, "everything off" at a moment: a schedule's length, a favourite's own, a timer, "a
   // little longer". One at a time.

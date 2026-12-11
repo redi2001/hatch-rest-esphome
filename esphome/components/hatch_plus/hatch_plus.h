@@ -260,6 +260,11 @@ class HatchPlus : public Component, private Actuator, private RoutineHost, priva
   // it would have ended anyway, so whatever follows it still follows. Its own minute then does not start it again.
   // False when the clock is not known or nothing is due in that time.
   bool start_next_schedule() { return scheduler_.start_next_schedule(); }
+  // The schedule that starts next (Scheduler::next_start()): its entry and the moment, in ms since 1970. False:
+  // there is none, or the time is not known.
+  bool next_schedule(int &index, uint64_t &at_ms);
+  // That start is left out, once more than it already is. False: there is none.
+  bool skip_next_schedule();
   // "A little longer": the end that is coming (a schedule's, a favourite's own length, a timer) is put off by so
   // many minutes; or, when everything is off, the favourite that was last on comes back for that long. False when
   // something is on that has no end.
@@ -310,6 +315,11 @@ class HatchPlus : public Component, private Actuator, private RoutineHost, priva
   template<typename Sensor> void set_snooze_sensor(Sensor *sensor) { publish_snooze_ = [sensor](int value) { sensor->publish_state(value); }; }
   template<typename Sensor> void set_snoozed_sensor(Sensor *sensor) { publish_snoozed_ = [sensor](int value) { sensor->publish_state(value); }; }
   template<typename Sensor> void set_decision_sensor(Sensor *sensor) { publish_decision_ = [sensor](const std::string &line) { sensor->publish_state(line); }; }
+  // Told as moments ("2026-12-11T12:00:00+00:00"; nothing: there is none): when the next schedule starts, with the
+  // name of what it starts, and when what is on now turns off (a schedule's length, a favourite's own, a timer).
+  template<typename Sensor> void set_next_schedule_sensor(Sensor *sensor) { publish_next_ = [sensor](const std::string &text) { sensor->publish_state(text); }; }
+  template<typename Sensor> void set_next_schedule_name_sensor(Sensor *sensor) { publish_next_name_ = [sensor](const std::string &text) { sensor->publish_state(text); }; }
+  template<typename Sensor> void set_turns_off_sensor(Sensor *sensor) { publish_turns_off_ = [sensor](const std::string &text) { sensor->publish_state(text); }; }
   void stop();
   void button_event(const std::string &name, bool pressed) { input_.button_event(name, pressed); }
   // The clock for one favourite: while that favourite is on, the clock is held at `brightness` (the clock light's
@@ -543,6 +553,12 @@ class HatchPlus : public Component, private Actuator, private RoutineHost, priva
   int ticked_minute_{-1};
   std::function<void(int)> publish_favorite_, publish_step_, publish_snooze_, publish_snoozed_;
   std::function<void(const std::string &)> publish_decision_;
+  std::function<void(const std::string &)> publish_next_, publish_next_name_, publish_turns_off_;
+  void publish_moments_();
+  bool moments_published_{false};
+  uint8_t moments_tick_{0};
+  std::string sent_next_, sent_next_name_;
+  uint64_t sent_turns_off_{0};  // seconds since 1970; 0: none told
   bool published_{false};
   int sent_favorite_{0}, sent_step_{0}, sent_snooze_{0}, sent_snoozed_{0};
   void publish_changes_();

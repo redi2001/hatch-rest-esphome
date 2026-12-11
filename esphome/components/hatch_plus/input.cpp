@@ -70,7 +70,7 @@ void Input::tap_next_() {
   if (pending_taps_ == 0) pending_target_ = host_.input_anything_on() ? store_.selected : -1;
   const int target = adjacent_favorite_from(store_, pending_target_, 1, schedules_.ring_count);
   if (target < 0) {
-    ESP_LOGW(TAG, "No favourite to go to");
+    ESP_LOGW(TAG, "No favorite to go to");
     return;
   }
   pending_target_ = target;
@@ -112,7 +112,7 @@ void Input::taps_loop() {
     pending_taps_ = 0;
     starting_from_taps_ = true;
     const By by(host_, "the top");
-    if (!host_.input_play(target)) ESP_LOGW(TAG, "Favourite %d did not start", target);
+    if (!host_.input_play(target)) ESP_LOGW(TAG, "Favorite %d did not start", target);
     starting_from_taps_ = false;
   }
 }

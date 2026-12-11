@@ -118,7 +118,7 @@ api:
     - api.respond:
         success: !lambda |-
           return id(hatch_controller).set_favorite_clock(index, brightness);
-        error_message: No favourite in that slot
+        error_message: No favorite in that slot
   # What an editor calls a favourite: the Hatch's own page lists it by this name. On the touch ring a tap still
   # shows the favourite's place (1, 2, 3 ...). Up to 32 bytes. Call it after the favourite is saved.
   - action: favorite_name
@@ -129,7 +129,7 @@ api:
     - api.respond:
         success: !lambda |-
           return id(hatch_controller).set_favorite_name(index, name);
-        error_message: No favourite in that slot, or not a name it can keep
+        error_message: No favorite in that slot, or not a name it can keep
   # A length of the favourite's own: everything off `minutes` after it is started by hand (a tap, an app), kept and
   # counted on the Hatch, so it ends without Home Assistant (0: it stays on). To the minute up to two hours, to ten
   # minutes beyond. A schedule that starts the favourite uses its own length. Call it after the favourite is saved
@@ -142,7 +142,7 @@ api:
     - api.respond:
         success: !lambda |-
           return id(hatch_controller).set_favorite_timer(index, minutes);
-        error_message: That favourite cannot take a length (no favourite there, or one with a plan made on the Hatch's page)
+        error_message: That favorite cannot take a length (no favorite there, or one with a plan made on the Hatch's page)
   # The same hold, now, for a routine that Home Assistant runs step by step. 0 or less lets the clock go again.
   - action: clock_hold
     variables:
@@ -301,7 +301,7 @@ api:
     - api.respond:
         success: !lambda |-
           return id(hatch_controller).set_schedule_alarm(index, wake_alarm, snooze_minutes);
-        error_message: No schedule in that entry (0-7), snooze_minutes outside 0-60, or its favourite is a named preset
+        error_message: No schedule in that entry (0-7), snooze_minutes outside 0-60, or its favorite is a named preset
   # Leave out the next `times` starts of a schedule ("not tomorrow": 1). 0 takes a skip off again.
   - action: schedule_skip
     variables:
@@ -1241,6 +1241,28 @@ text_sensor:
   name: Schedule Decision
   icon: mdi:calendar-check
   update_interval: never
+# When the next schedule starts, as a moment Home Assistant can count down to and start automations from, and the
+# name of the favourite it starts. By the scheduler's own rules: a paused schedule, a skipped start and a wake-up
+# alarm while alarms are off are passed over. Unknown: there is none, or the Hatch does not know the time.
+- platform: template
+  id: next_schedule
+  name: Next Schedule
+  icon: mdi:calendar-clock
+  device_class: timestamp
+  update_interval: never
+- platform: template
+  id: next_schedule_name
+  name: Next Schedule Name
+  icon: mdi:calendar-text
+  update_interval: never
+# When what is on now turns off: the end of a schedule's length, of a favourite's own time or of a timer. Unknown:
+# nothing is set to end.
+- platform: template
+  id: turns_off
+  name: Turns Off
+  icon: mdi:timer-off-outline
+  device_class: timestamp
+  update_interval: never
 # What the night-light button turns on: "red,green,blue,white,brightness" (0..255 four times, then per cent).
 - platform: template
   id: night_button_light
@@ -1292,6 +1314,21 @@ interval:
       if (id(rest_status_leds).get(0) != wifi_colour) id(rest_status_leds).set(0, wifi_colour);
       if (id(rest_status_leds).get(1) != lock_colour) id(rest_status_leds).set(1, lock_colour);
 button:
+# The same as the actions schedule_start_next and schedule_skip, as buttons any dashboard has. Start: the schedule
+# that would start within the next six hours starts now and ends when it would have (never a wake-up alarm). Skip:
+# the start that "Next Schedule" shows is left out, once.
+- platform: template
+  name: Start Next Schedule
+  icon: mdi:calendar-start
+  on_press:
+  - lambda: |-
+      if (!id(hatch_controller).start_next_schedule()) ESP_LOGW("hatch", "No schedule is due in the next six hours, or the Hatch does not know the time");
+- platform: template
+  name: Skip Next Schedule
+  icon: mdi:calendar-remove
+  on_press:
+  - lambda: |-
+      if (!id(hatch_controller).skip_next_schedule()) ESP_LOGW("hatch", "There is no next schedule to skip");
 - platform: template
   name: Clear SD Cache
   icon: mdi:delete-sweep
@@ -1532,6 +1569,9 @@ hatch_plus:
   alarm_snooze_sensor_id: alarm_snooze_sensor
   alarm_snoozed_sensor_id: alarm_snoozed_sensor
   schedule_decision_sensor_id: schedule_decision
+  next_schedule_sensor_id: next_schedule
+  next_schedule_name_sensor_id: next_schedule_name
+  turns_off_sensor_id: turns_off
   wall_clock: !lambda |-
     if (!id(hatch_controller).clock_set()) return 0ULL;
     auto t = id(ha_time).now();

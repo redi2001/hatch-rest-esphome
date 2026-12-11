@@ -68,6 +68,9 @@ CONFIG_SCHEMA = cv.All(cv.Schema({
     # The whole minutes until a snoozed alarm is back, rounded up (0: none is snoozed).
     cv.Optional("alarm_snoozed_sensor_id"): cv.use_id(sensor.Sensor),
     cv.Optional("schedule_decision_sensor_id"): cv.use_id(text_sensor.TextSensor),
+    cv.Optional("next_schedule_sensor_id"): cv.use_id(text_sensor.TextSensor),
+    cv.Optional("next_schedule_name_sensor_id"): cv.use_id(text_sensor.TextSensor),
+    cv.Optional("turns_off_sensor_id"): cv.use_id(text_sensor.TextSensor),
     cv.Optional("hold_time", default="800ms"): cv.All(cv.positive_time_period_milliseconds, cv.Range(min=cv.TimePeriod(milliseconds=1), max=cv.TimePeriod(milliseconds=60000))),
     # The original firmware's way with the buttons and the sound: taps on the top are counted and the favourite starts
     # tap_start_delay after the last one (its number shows at once); volume and brightness buttons move 1 % at the
@@ -120,7 +123,10 @@ async def to_code(config):
     for key, setter in (("time_id", "set_time"), ("current_favorite_sensor_id", "set_favorite_sensor"),
                         ("routine_step_sensor_id", "set_routine_step_sensor"), ("alarm_snooze_sensor_id", "set_snooze_sensor"),
                         ("alarm_snoozed_sensor_id", "set_snoozed_sensor"),
-                        ("schedule_decision_sensor_id", "set_decision_sensor")):
+                        ("schedule_decision_sensor_id", "set_decision_sensor"),
+                        ("next_schedule_sensor_id", "set_next_schedule_sensor"),
+                        ("next_schedule_name_sensor_id", "set_next_schedule_name_sensor"),
+                        ("turns_off_sensor_id", "set_turns_off_sensor")):
         if key in config:
             cg.add(getattr(var, setter)(await cg.get_variable(config[key])))
     cg.add(var.set_hold_ms(config["hold_time"].total_milliseconds))
