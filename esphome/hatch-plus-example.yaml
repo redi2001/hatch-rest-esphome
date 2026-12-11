@@ -719,7 +719,7 @@ select:
   - "Off"
   - Night light
   - Rainbow
-  - Next favourite
+  - Next favorite
   - Everything off
   on_value:
   - lambda: id(accelerometer).set_shake_enabled(x != "Off");
@@ -1420,7 +1420,7 @@ hatch_accelerometer:
           id(night_light).turn_on().perform();
           id(rainbow_switch).turn_on();
         }
-      } else if (what == "Next favourite") {
+      } else if (what == "Next favorite") {
         id(hatch_controller).next();
       } else if (what == "Everything off") {
         id(hatch_controller).stop();
