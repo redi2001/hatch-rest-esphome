@@ -11,8 +11,8 @@
 #     bottom button has been pressed twice, and its updates, starting over, its page password and recordings not
 #     even then (components/hatch_web/access.h).
 #   - The page: no sign-in, unless its people choose a password in its Settings (they can take it off again).
-#   - What the original firmware kept stays where it is, so the way back to it stays open. Starting over (below)
-#     forgets its Wi-Fi name and password too, and keeps only the unit's own certificate.
+#   - What the original firmware kept stays where it is. Starting over (below) forgets its Wi-Fi name and password
+#     too.
 #   - Starting over: hold the power button and the bottom button (the two arrows) together until the clock shows
 #     rSt and a second or so more, about six seconds in all: everything kept on the Hatch is forgotten (not the
 #     sounds on its card). A Rest has no power button: there the bottom button alone, held ten seconds.

@@ -233,11 +233,8 @@ void HatchWeb::start_over() {
   this->start_over_at_ = (millis() + (this->voice_ ? 2500u : 1500u)) | 1u;
 }
 // Starting over also forgets what the original firmware kept in the settings store (its Wi-Fi name and password, its
-// settings): a Hatch handed on carries nobody's network. NOT the unit's own certificate and key (the original's
-// namespace NVSC): they are what makes it this unit to its maker's service, they hold nothing of a household's, and
-// nothing here can make them again. Nothing of the original's is touched at an ordinary start: until 2026.12.46 all
-// of it, the certificate too, was erased at every start, which closed the way back to the original firmware's service
-// for those units (the owner's analysis of 2026-12-10, rest-stock-recovery-and-setup.md).
+// settings): a Hatch handed on carries nobody's network. NOT the original's namespace NVSC: it holds nothing of a
+// household's, and nothing here can make it again. Nothing of the original's is touched at an ordinary start.
 static constexpr const char *STOCK_IDENTITY = "NVSC";
 bool HatchWeb::stock_identity() {
   nvs_iterator_t it = nullptr;

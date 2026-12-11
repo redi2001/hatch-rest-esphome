@@ -53,9 +53,9 @@ CONFIG_SCHEMA = cv.Schema({
     cv.Optional(CONF_FIRST_LOGIN_PASSWORD): cv.All(cv.string_strict, Match(r"[A-Za-z0-9._~-]{8,63}\Z")),
     # The page asks for no sign-in until its people choose a password on it (Settings); they can take it off again.
     cv.Optional(CONF_OPTIONAL_PASSWORD, default=False): cv.boolean,
-    # For a Hatch that goes to another house: at every start, erase what the original firmware kept in the flash's
-    # settings store (its Wi-Fi, its certificate). Only this firmware's own namespace and the radio calibration stay.
-    # Starting over also forgets what the original firmware kept (its Wi-Fi, its settings), never its own certificate.
+    # For a Hatch that goes to another house: starting over also forgets what the original firmware kept in the
+    # flash's settings store (its Wi-Fi, its settings). Its namespace NVSC stays, and nothing of the original's is
+    # touched at an ordinary start.
     cv.Optional("forget_stock_data", default=False): cv.boolean,
     # A new Hatch gets a few touch ring items of its own (sounds every card has), so a tap on its top does something
     # before anyone has opened the page. Only once, and only onto an empty ring.
