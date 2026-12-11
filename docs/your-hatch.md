@@ -33,7 +33,7 @@ minutes. Updates, starting over, the page password and recordings are taken only
 - **Clock:** Settings, Clock has 24-hour time and when the clock shows. Turn "Show the time" off and type a text
   to show instead of the time; longer text scrolls. The clock is as bright as the light; under Play, Light,
   Clock choose "Its own" to give it a brightness of its own.
-- **Favorites from Hatch's app:** Settings, Sound and buttons, Hatch app favorites, Read. What the app had on the
+- **Favorites from Hatch's app:** Settings, Sound and buttons, Hatch app favorites, Read (on the Hatch's page or in the Home Assistant card). What the app had on the
   touch ring is listed in its order, each with its light, sound, volume and length; Add puts one on this ring, Add all
   puts every one. A routine of more than three steps keeps its first three. A sound the card no longer has is named,
   and that item comes over with its light alone.

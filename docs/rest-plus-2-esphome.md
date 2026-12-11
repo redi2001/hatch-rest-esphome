@@ -140,7 +140,7 @@ Package `hatch-plus-web.yaml`: [web-page.md](web-page.md).
 | **Alarm Snoozed For** (sensor) | the whole minutes until a snoozed alarm is back, rounded up; 0 when none is snoozed |
 | **Travel Mode** (switch, release image) | [travel mode](web-page.md#travel-mode-rest). On takes the Hatch off the Wi-Fi: it is switched off at the Hatch |
 | **Firmware** (update, release image), **Automatic Updates**, **Early Updates**, **Update Address**, **Firmware Trial** | [updates](release.md#publish-an-update) |
-| `hatch_request`, `hatch_items` | used by the card: [the Hatch's own page](web-page.md#with-home-assistant) |
+| `hatch_request`, `hatch_items`, `hatch_stock` | used by the card: [the Hatch's own page](web-page.md#with-home-assistant) |
 | `recording_begin`, `recording_piece`, `recording_finish`, `recording_cancel` | a recording onto the card under `/Recordings` in base64 pieces over the ESPHome connection, so the Hatch need not reach Home Assistant; same name rules and limits as the page's upload; nothing is listed until `recording_finish` checks size and CRC-32 |
 | `library_fetch`, `library_fetch_status`, `library_fetch_cancel` | a `.mp3` or `.wav` from a plain-http address in the house onto the card under `/Downloaded` |
 

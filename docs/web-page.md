@@ -125,12 +125,13 @@ Assistant's unless one is chosen on the page ([Timezone](#timezone)).
 
 The touch ring and the schedules are kept on the Hatch only. The page and Home Assistant change the same lists, and
 each sees the other's changes (`rev` in the items). Home Assistant works them with the page's own requests
-through two actions (`hatch-plus-web.yaml`; both give a reply, so they are called with `return_response`):
+through actions (`hatch-plus-web.yaml`; each gives a reply, so they are called with `return_response`):
 
 | Action | Takes | Gives |
 |---|---|---|
 | `esphome.<name>_hatch_request` | `body`: one request of `POST /api/do` as JSON text, for example `{"op":"ring_save","name":"Bedtime","step":{...}}` (`ring_save`, `ring_delete`, `ring_move`, `sched_save`, `sched_on`, `sched_skip`, `sched_delete`, ...) | `status` (200 when done) and `body`, the page's own answer as text |
 | `esphome.<name>_hatch_items` | `offset` | `GET /api/items` in pieces of at most 3000 bytes: `data`, `next` (the offset to ask for next, -1 after the last), `total`, `rev` (changes when the lists do) |
+| `esphome.<name>_hatch_stock` | `offset` | the favorites Hatch's own app left on the card (`GET /api/stock`, a binary file) in pieces of at most 2100 bytes: `data` in base64, `next`, `total`; `status` 404 where the Hatch has none |
 
 A save stores values: nothing is lit or played. The answers are the page's, byte for byte.
 

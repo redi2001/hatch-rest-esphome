@@ -652,7 +652,33 @@ int main() {
     r.dev.stock_text = std::string("\x08\x00\x00\x00" "7.1.650\x00" "\x02\x00\x00\x00rest", 20);
     { const auto raw = r.api.handle(Request{false, "/api/stock", "", "", false});
       assert(raw.status == 200 && raw.body.size() == 20 && raw.body == r.dev.stock_text && raw.type != nullptr && std::string(raw.type) == "application/octet-stream"); }
+    // The same file for Home Assistant (hatch_stock): in base64, a piece at a time, every byte once.
+    { JsonDocument piece;
+      r.api.ha_stock(0, piece.to<JsonObject>());
+      assert(piece["status"] == 200 && piece["total"] == 20 && piece["offset"] == 0 && piece["next"] == -1);
+      assert(piece["data"] == std::string("CAAAADcuMS42NTAAAgAAAHJlc3Q="));
+      std::string joined;
+      long offset = 0;
+      int pieces = 0;
+      while (offset >= 0) {
+        piece.clear();
+        r.api.ha_stock(offset, piece.to<JsonObject>(), 7);
+        assert(piece["status"] == 200 && piece["total"] == 20 && piece["offset"] == offset);
+        const std::string data = piece["data"] | "";
+        assert(data.size() % 4 == 0 && data.size() <= 12);
+        joined += data + "|";
+        offset = piece["next"] | -1L;
+        assert(++pieces < 10);
+      }
+      assert(pieces == 3 && joined == "CAAAADcuMQ==|LjY1MAACAA==|AAByZXN0|");
+      piece.clear(); r.api.ha_stock(20, piece.to<JsonObject>());   // past the end: nothing, and no more
+      assert(piece["status"] == 200 && piece["next"] == -1 && std::string(piece["data"] | "x").empty());
+      piece.clear(); r.api.ha_stock(-5, piece.to<JsonObject>());
+      assert(piece["status"] == 200 && piece["next"] == -1 && std::string(piece["data"] | "x").empty());
+    }
     r.dev.stock_text.clear();
+    { JsonDocument none; r.api.ha_stock(0, none.to<JsonObject>());
+      assert(none["status"] == 404 && std::string(none["body"] | "").find("no favourites") != std::string::npos); }
     auto &rec = r.get("/api/recent");
     assert(rec["recent"][0]["what"] == std::string("Turned off") && rec["recent"][0]["who"] == std::string("a button") && rec["recent"][0]["at"] == 1795000000);
     r.dev.sources.clear();

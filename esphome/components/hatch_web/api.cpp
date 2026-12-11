@@ -9,6 +9,7 @@ Reply Api::handle(const Request &req) {
     const HomeAssistant scope(ha_);
     if (req.post && req.path == "/api/do") return do_(req.body, access::from_home_assistant(dev_.has_wifi()));
     if (!req.post && req.path == "/api/items") return items_();
+    if (!req.post && req.path == "/api/stock") return stock_();
     return fail("Not found", 404);
   }
   const bool first_login = dev_.first_login_required();
@@ -74,6 +75,39 @@ void Api::ha_items(long offset, JsonObject out, size_t limit) {
   out["offset"] = offset;
   out["next"] = piece.next;
   out["data"] = piece.data;
+}
+// hatch_stock(offset): the routine file the original firmware kept on the card (GET /api/stock), for a reader that
+// reaches the Hatch only through Home Assistant: the piece of `limit` bytes that starts at `offset`, in base64.
+// The file is read from the card for every piece (it is a few kilobytes, asked for by hand).
+void Api::ha_stock(long offset, JsonObject out, size_t limit) {
+  Request req;
+  req.path = "/api/stock";
+  req.ha = true;
+  const Reply r = handle(req);
+  out["status"] = r.status;
+  if (r.status != 200) {
+    out["body"] = r.body;
+    return;
+  }
+  const size_t total = r.body.size();
+  const size_t from = offset < 0 || static_cast<size_t>(offset) > total ? total : static_cast<size_t>(offset);
+  const size_t count = total - from < limit ? total - from : limit;
+  static const char LETTERS[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+  std::string data;
+  data.reserve((count + 2) / 3 * 4);
+  for (size_t at = 0; at < count; at += 3) {
+    const uint8_t a = static_cast<uint8_t>(r.body[from + at]);
+    const bool two = at + 1 < count, three = at + 2 < count;
+    const uint8_t b = two ? static_cast<uint8_t>(r.body[from + at + 1]) : 0, c = three ? static_cast<uint8_t>(r.body[from + at + 2]) : 0;
+    data += LETTERS[a >> 2];
+    data += LETTERS[((a & 3) << 4) | (b >> 4)];
+    data += two ? LETTERS[((b & 15) << 2) | (c >> 6)] : '=';
+    data += three ? LETTERS[c & 63] : '=';
+  }
+  out["total"] = total;
+  out["offset"] = from;
+  out["next"] = from + count < total ? static_cast<long>(from + count) : -1L;
+  out["data"] = data;
 }
 std::unique_ptr<ring::Stores> Api::copy_stores_() {
   // The favorites store alone is nearly 5 KiB. Keep it off the ESP32 loop stack.

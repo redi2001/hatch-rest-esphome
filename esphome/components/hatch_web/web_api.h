@@ -57,9 +57,13 @@ class Api {
   // Home Assistant's two actions (hatch_request, hatch_items), answered into the action's reply (api.cpp).
   void ha_request(const std::string &body, JsonObject out);
   void ha_items(long offset, JsonObject out, size_t limit = HA_ITEMS_PIECE);
+  // hatch_stock(offset): GET /api/stock for Home Assistant, a piece at a time. The file is binary, so `data` is the
+  // piece in base64; `offset`, `next` and `total` count the file's own bytes. `status` 404 with `body`: none here.
+  void ha_stock(long offset, JsonObject out, size_t limit = HA_STOCK_PIECE);
   // The longest piece of the items: with the reply's own wrapping it stays well inside one frame of Home
   // Assistant's connection and what the Hatch can spare for it while it plays.
   static constexpr size_t HA_ITEMS_PIECE = 3000;
+  static constexpr size_t HA_STOCK_PIECE = 2100;   // a multiple of three: 2800 letters of base64
 
  protected:
   Device &dev_;

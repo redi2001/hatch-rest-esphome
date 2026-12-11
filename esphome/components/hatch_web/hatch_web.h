@@ -106,6 +106,7 @@ class HatchWeb final : public Component, public AsyncWebHandler, public Device, 
   // the touch ring and the schedules, answered into the action's reply (web_api.h: ha_request, ha_items).
   void ha_request(const std::string &body, JsonObject out) { this->api_.ha_request(body, out); }
   void ha_items(int offset, JsonObject out) { this->api_.ha_items(offset, out); }
+  void ha_stock(int offset, JsonObject out) { this->api_.ha_stock(offset, out); }
 
   // AsyncWebHandler (the web server's task).
   bool canHandle(AsyncWebServerRequest *request) const override;

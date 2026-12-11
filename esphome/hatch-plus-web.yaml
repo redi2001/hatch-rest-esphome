@@ -97,6 +97,18 @@ api:
     - api.respond:
         data: !lambda |-
           id(hatch_web_page).ha_items(offset, root);
+  # hatch_stock: the favorites the Hatch's own app left on the card (the page's GET /api/stock: the original
+  # firmware's routine file, binary), a piece at a time for a reader that reaches the Hatch only through Home
+  # Assistant. Ask with offset 0, then with each reply's `next` until it is -1; each `data` is base64 of that piece.
+  # `status` 404 (with `body`, the reason): this Hatch has none.
+  - action: hatch_stock
+    supports_response: only
+    variables:
+      offset: int
+    then:
+    - api.respond:
+        data: !lambda |-
+          id(hatch_web_page).ha_stock(offset, root);
   # The page's address across the clock (what two presses of the two-arrow button show on a gift build).
   - action: web_show_address
     variables: {}
