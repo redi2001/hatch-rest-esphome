@@ -90,6 +90,16 @@ int main() {
     assert(r.controller.play_sound("hatch-library:///a.wav", 0.2f, true));
     r.run(3000);
     assert(r.player.starts == 1 && near(r.player.volume, 0.2f));
+    // A slider sends the same sound again before the previous volume change has finished.
+    r.player.volumes.clear();
+    for (float volume : {0.36f, 0.45f, 0.47f}) {
+      assert(r.controller.play_sound("hatch-library:///a.wav", volume, true));
+      r.run(100);
+    }
+    assert(r.controller.play_sound("hatch-library:///a.wav", 0.49f, false));
+    r.run(2000);
+    assert(r.player.starts == 1 && near(r.player.volume, 0.49f) && !r.player.repeat);
+    for (float v : r.player.volumes) assert(v >= 0.2f && v <= 0.49f);
     // another sound: the old one out, the new one in, without repeat
     r.player.volumes.clear();
     assert(r.controller.play_sound("hatch-library:///b.wav", 0.25f, false));

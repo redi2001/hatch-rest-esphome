@@ -89,7 +89,10 @@ class LightSound {
   void fade_out_and_stop();
   // The original does not start again what is already playing: where this is true, a caller that finds the same
   // sound playing only glides the volume.
-  bool may_glide() const { return stock_ && this->playing() && fade_ == Fade::IDLE; }
+  // A slider can change the target during a glide or fade-in. During OUT or WAIT the sound may still change.
+  bool may_glide(bool retarget = false) const {
+    return stock_ && this->playing() && (this->fade_idle() || (retarget && this->fading_in()));
+  }
   // The same track plays on and only its volume moves, at the original's 5 s for the whole range.
   bool glide_volume(float volume);
   // Ends a running fade at once: a sound change still waiting for its fade-out happens now and the volume goes to

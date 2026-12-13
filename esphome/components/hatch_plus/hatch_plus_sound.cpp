@@ -22,8 +22,9 @@ bool HatchPlus::play_sound(const std::string &uri, float volume, bool repeat) {
   touched_ = true;
   started_by_hand_ = true;
   const auto command = repeat ? media_player::MEDIA_PLAYER_COMMAND_REPEAT_ONE : media_player::MEDIA_PLAYER_COMMAND_REPEAT_OFF;
-  // As for a favourite: what is already playing is not started again.
-  if (resume_uri_ && light_sound_.may_glide() && resume_uri_() == uri && light_sound_.glide_volume(volume)) {
+  // A slider may ask for the same sound again before the volume reaches its last target.
+  if (resume_uri_ && light_sound_.may_glide(/*retarget=*/true) && resume_uri_() == uri &&
+      light_sound_.glide_volume(volume)) {
     player_->make_call().set_command(command).perform();
     return true;
   }
