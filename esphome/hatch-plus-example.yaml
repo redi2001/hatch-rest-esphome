@@ -847,6 +847,16 @@ switch:
   optimistic: true
   restore_mode: RESTORE_DEFAULT_ON
   entity_category: config
+# Off (the default): every step of a routine or schedule fades out what plays and starts its own sound. On: a step
+# whose looping sound is the one already playing keeps it going and only moves the volume, so a bedtime schedule
+# that starts over the same sound plays on without a break.
+- platform: template
+  id: keep_same_sound
+  name: Keep Same Sound
+  icon: mdi:repeat
+  optimistic: true
+  restore_mode: RESTORE_DEFAULT_OFF
+  entity_category: config
 # The clock in 24-hour time. The setting is the controller's own (the Hatch's page sets the same one), so the switch
 # reads it from there and keeps no state of its own.
 - platform: template
@@ -1574,6 +1584,7 @@ hatch_plus:
   next_schedule_sensor_id: next_schedule
   next_schedule_name_sensor_id: next_schedule_name
   turns_off_sensor_id: turns_off
+  keep_sound_switch_id: keep_same_sound
   wall_clock: !lambda |-
     if (!id(hatch_controller).clock_set()) return 0ULL;
     auto t = id(ha_time).now();

@@ -142,6 +142,7 @@ Package `hatch-plus-web.yaml`: [web-page.md](web-page.md).
 | **Turns Off** (timestamp) | when what is on now turns off: the end of a schedule's length, of a favorite's own time or of a timer. Unknown when nothing is set to end |
 | **Start Next Schedule**, **Skip Next Schedule** (buttons) | start: the schedule due within the next six hours starts now and ends when it would have (never a wake-up alarm; the action `schedule_start_next`). Skip: the start that Next Schedule shows is left out once |
 | **Routine Step** (sensor) | the step of the routine that is on, -1 for none |
+| **Keep Same Sound** (switch, config) | off unless switched on; kept through a restart. On: a schedule or routine step whose looping sound is the one already playing keeps it playing and only moves the volume to the step's. Off: every step fades out what plays and starts its own sound. A sound set to play once always starts from the top (option `keep_sound_switch_id` of `hatch_plus`) |
 | **Alarm Snooze** (sensor) | the minutes a snooze would give the alarm that is on now; 0 when there is none |
 | **Alarm Snoozed For** (sensor) | the whole minutes until a snoozed alarm is back, rounded up; 0 when none is snoozed |
 | **Travel Mode** (switch, release image) | [travel mode](web-page.md#travel-mode-rest). On takes the Hatch off the Wi-Fi: it is switched off at the Hatch |

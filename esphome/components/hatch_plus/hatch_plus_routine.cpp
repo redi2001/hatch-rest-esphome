@@ -113,6 +113,14 @@ void HatchPlus::routine_show_step(const Favorite &f, bool first, uint32_t fade_m
   if (!first) light_sound_.end_slow_sound();
 }
 void HatchPlus::routine_start_sound(float volume, const std::string &uri, bool repeat, bool opening) {
+  // With Keep Same Sound on, a looping sound that already plays goes on: only the volume moves to the step's, as a
+  // favorite's does with the original's interaction. A step that plays its track once starts it from the top.
+  if (keep_sound_ != nullptr && keep_sound_->state && repeat && !uri.empty() && resume_uri_ && playing_() &&
+      (light_sound_.fade_idle() || light_sound_.fading_in()) && resume_uri_() == uri) {
+    player_->make_call().set_command(media_player::MEDIA_PLAYER_COMMAND_REPEAT_ONE).perform();
+    light_sound_.glide_volume(volume);
+    return;
+  }
   // A plan's sounds keep the original's fades, even when an app or the page started the plan.
   const bool quick = light_sound_.quick();
   light_sound_.set_quick(false);

@@ -205,7 +205,12 @@ def test_the_controller_is_given_the_clock_and_the_sensors_it_publishes(example)
                    "current_favorite_sensor_id": "current_favorite_sensor", "routine_step_sensor_id": "routine_step_sensor",
                    "alarm_snooze_sensor_id": "alarm_snooze_sensor", "alarm_snoozed_sensor_id": "alarm_snoozed_sensor",
                    "schedule_decision_sensor_id": "schedule_decision", "next_schedule_sensor_id": "next_schedule",
-                   "next_schedule_name_sensor_id": "next_schedule_name", "turns_off_sensor_id": "turns_off"}
+                   "next_schedule_name_sensor_id": "next_schedule_name", "turns_off_sensor_id": "turns_off",
+                   "keep_sound_switch_id": "keep_same_sound"}
+    # Keep Same Sound is off until switched on, and stays as it was set through a restart.
+    keep = entity(example, "switch", id="keep_same_sound")
+    assert keep["name"] == "Keep Same Sound" and keep["restore_mode"] == "RESTORE_DEFAULT_OFF" and keep["optimistic"] is True
+    assert keep["entity_category"] == "config"
     # The two moments are told as timestamps; the name beside the first is plain text.
     assert entity(example, "text_sensor", id="next_schedule")["device_class"] == "timestamp"
     assert entity(example, "text_sensor", id="turns_off")["device_class"] == "timestamp"

@@ -106,6 +106,8 @@ class HatchPlus : public Component, private Actuator, private RoutineHost, priva
   void set_clock_light(light::LightState *value) { clock_light_ = value; }
   // Optional. While this switch is on, the clock is kept as bright as the night light.
   void set_clock_follow_switch(switch_::Switch *value) { clock_follow_ = value; }
+  // While on, a routine step whose looping sound already plays keeps it playing (see routine_start_sound).
+  void set_keep_sound_switch(switch_::Switch *value) { keep_sound_ = value; }
   // Optional. The night light's rainbow switch, for a light that has only that: a favourite then remembers whether
   // the rainbow was playing, and puts it back (or ends it) when it is applied, on the Hatch itself.
   void set_rainbow_switch(switch_::Switch *value) { rainbow_ = value; }
@@ -441,6 +443,7 @@ class HatchPlus : public Component, private Actuator, private RoutineHost, priva
   media_player::MediaPlayer *player_{nullptr};
   select::Select *stock_sound_{nullptr};
   switch_::Switch *loop_switch_{nullptr}, *clock_switch_{nullptr}, *clock_follow_{nullptr}, *rainbow_{nullptr};
+  switch_::Switch *keep_sound_{nullptr};
   hatch_night_light::HatchNightLight *night_light_{nullptr};
   void follow_clock_();
   void show_off_();

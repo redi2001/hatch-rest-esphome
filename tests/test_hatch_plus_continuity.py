@@ -175,6 +175,15 @@ def test_schedules_timers_and_restarts_at_a_long_uptime(tmp_path, controller_obj
     run(tmp_path, controller_object, name, base)
 
 
+@pytest.mark.parametrize("base", ["0u", *LATE])
+def test_keep_same_sound(tmp_path, controller_object, base):
+    """Keep Same Sound: off or not configured, a schedule that starts over its own sound starts it again; on, the
+    same looping sound plays on through the start and through a later step, and only the volume moves; another
+    sound, or a track that plays once, still starts afresh."""
+    out = run(tmp_path, controller_object, "keep_sound_test", base)
+    assert "keep sound: ok" in out
+
+
 def test_stored_records_keep_their_layout():
     """A byte with two names (the effect that was "rainbow", the length code that was "reserved") is one byte: the
     records are read from flash at their exact size."""
