@@ -1,0 +1,17 @@
+{
+ "name": "Hatch Rest and Rest+ (ESPHome)",
+ "version": "2026.12.71",
+ "builds": [
+  {
+   "chipFamily": "ESP32",
+   "ota": {
+    "md5": "ef23d04ae7540dab0dc98639b794d094",
+    "path": "hatch-rest-2026.12.71.ota.bin",
+    "summary": "Version 2026.12.71",
+    "release_url": "https://github.com/redi2001/hatch-rest-esphome/releases/tag/2026.12.71"
+   }
+  }
+ ],
+ "signed": "aGF0Y2gtdXBkYXRlIDEKdmVyc2lvbj0yMDI2LjEyLjcxCnBhdGg9aGF0Y2gtcmVzdC0yMDI2LjEyLjcxLm90YS5iaW4KbWQ1PWVmMjNkMDRhZTc1NDBkYWIwZGM5ODYzOWI3OTRkMDk0CnNoYTI1Nj04YjE5OTdkOTZkZmFhZjQxMzZiYTY1NzAzZmVlYjQ3ODc4YjkxMWQ0NzgwZmM2MGMzMWQ5ZTkwY2I1YjY5NDg0CnNpemU9MjQ2ODgxNgpjaGFubmVsPXN0YWJsZQo=",
+ "signature": "u6y65zKofghXQpb1m0xVDdrH91nSS8WBk0fpF58U3NdU74JRZz2GWEJdWysLjt6R14N9B++Yhff39Rhwm95R9g=="
+}
