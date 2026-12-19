@@ -310,6 +310,42 @@ int main() {
     r.dev.bluetooth = true;
     assert(r.get("/api/state")["bluetooth"] == true);
   }
+  {  // Steps' event names for Home Assistant: a name in a step's timing, kept and listed; none where it is left out or "".
+    Rig r;
+    const std::string plan = R"(,"plan":{"timing":{"end":1,"seconds":300,"event":"bedtime"},"child_lock":false,"extra":[)"
+                             R"({"on":true,"rgbw":[0,0,0,255],"b":10,"vol":10,"uri":"","timing":{"end":1,"seconds":60}},)"
+                             R"({"on":true,"rgbw":[255,0,0,0],"b":5,"vol":10,"uri":"","timing":{"end":0,"seconds":0,"event":""}}]}})";
+    assert(r.ok(std::string(R"({"op":"ring_save","name":"Bedtime",)") + STEP + plan));
+    {
+      const auto items = r.get("/api/items");
+      const auto listed = items["ring"][0]["plan"];
+      assert(std::string(listed["timing"]["event"] | "?") == "bedtime");
+      assert(listed["extra"][0]["timing"]["event"].isNull());
+      assert(listed["extra"][1]["timing"]["event"].isNull());
+    }
+    // A step that only has an event's name still has a plan of its own.
+    assert(r.ok(std::string(R"({"op":"ring_save","name":"Nap",)") + STEP +
+                R"(,"plan":{"timing":{"end":0,"seconds":0,"event":"nap"},"child_lock":false,"extra":[]}})"));
+    assert(std::string(r.get("/api/items")["ring"][1]["plan"]["timing"]["event"] | "?") == "nap");
+    // An older card cannot silently erase an event, even if it omits the plan altogether.
+    const std::string edit = std::string(R"({"op":"ring_save","i":1,"name":"Nap",)") + STEP;
+    assert(r.refused(edit + "}", 409));
+    assert(r.refused(edit + R"(,"plan":{"timing":{"end":0,"seconds":0},"child_lock":false,"extra":[]}})", 409));
+    assert(std::string(r.get("/api/items")["ring"][1]["plan"]["timing"]["event"] | "?") == "nap");
+    assert(r.ok(edit + R"(,"plan":{"step_events":true,"timing":{"end":0,"seconds":0},"child_lock":false,"extra":[]}})"));
+    const std::string when = R"("name":"Lights","h":6,"m":0,"days":62,"minutes":60,)";
+    assert(r.ok(std::string(R"({"op":"sched_save",)") + when + STEP + plan));
+    const std::string change = std::string(R"({"op":"sched_save","i":0,)") + when + STEP;
+    assert(r.refused(change + "}", 409));
+    assert(std::string(r.get("/api/items")["scheds"][0]["plan"]["timing"]["event"] | "?") == "bedtime");
+    assert(r.ok(change + R"(,"plan":{"timing":{"end":0,"seconds":0,"event":""},"child_lock":false,"extra":[]}})"));
+    assert(r.get("/api/items")["ring"][1]["plan"].isNull());
+    for (const char *bad : {R"(7)", R"(true)", R"("two
+lines")", R"("a name that is far too long for a step's event")"})
+      assert(r.refused(std::string(R"({"op":"ring_save","i":1,"name":"Nap",)") + STEP +
+                       R"(,"plan":{"timing":{"end":0,"seconds":0,"event":)" + bad + R"(},"child_lock":false,"extra":[]}})", 400));
+    std::printf("step events: ok\n");
+  }
   { // What is on now.
     Rig r;
     r.dev.light_now = LightNow{true, false, {0, 255, 0, 0}, 0.4f};

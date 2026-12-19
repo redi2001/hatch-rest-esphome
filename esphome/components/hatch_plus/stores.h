@@ -68,6 +68,7 @@ class Stores {
 
  protected:
   ESPPreferenceObject &plan_preference_(int record);
+  ESPPreferenceObject &events_preference_(int record);
   bool stage_selection_();
   void changed_() {
     if (revision_ != 0 && ++revision_ == 0) revision_ = 1;
@@ -84,6 +85,9 @@ class Stores {
   // make_preference() and never frees it; a plan is read on every play and every listing).
   ESPPreferenceObject plan_preferences_[ROUTINE_RECORDS];
   bool plan_preference_made_[ROUTINE_RECORDS]{};
+  // The same for the records of the steps' events (routine.h: StepEvents).
+  ESPPreferenceObject events_preferences_[ROUTINE_RECORDS];
+  bool events_preference_made_[ROUTINE_RECORDS]{};
   uint32_t revision_{0};
 };
 }  // namespace esphome::hatch_plus

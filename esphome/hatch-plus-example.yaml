@@ -1676,3 +1676,60 @@ hatch_plus:
           return button;
         gesture: !lambda |-
           return gesture;
+  # A step of a favourite began: each step of a routine, and a favourite without one as its only step. Automations
+  # trigger on esphome.hatch_routine_step, and match `event` (the name given to the step on the Hatch's page or the
+  # card, "" where none was given) as they would a trigger id, or the routine, the step or what it sets.
+  on_routine_step:
+  - homeassistant.event:
+      event: esphome.hatch_routine_step
+      data:
+        device: !lambda |-
+          return std::string(App.get_name().c_str());
+        event: !lambda |-
+          return x.event;
+        routine: !lambda |-
+          return x.routine;
+        effect: !lambda |-
+          return x.effect;
+        sound: !lambda |-
+          return x.sound;
+        end: !lambda |-
+          return x.end;
+        tap: !lambda |-
+          return x.tap;
+      # Numbers, true/false and the colour as Home Assistant's own types (a value in data arrives as text: "2").
+      data_template:
+        step: "{{ step | int }}"
+        steps: "{{ steps | int }}"
+        schedule: "{{ schedule == 'true' }}"
+        light_on: "{{ light_on == 'true' }}"
+        color: "{{ color | from_json }}"
+        brightness: "{{ brightness | int }}"
+        volume: "{{ volume | int }}"
+        repeat: "{{ repeat == 'true' }}"
+        clock: "{{ clock | int }}"
+        seconds: "{{ seconds | int }}"
+        fade_seconds: "{{ fade_seconds | int }}"
+      variables:
+        step: !lambda |-
+          return std::to_string(x.step);
+        steps: !lambda |-
+          return std::to_string(x.steps);
+        schedule: !lambda |-
+          return x.schedule ? "true" : "false";
+        light_on: !lambda |-
+          return x.light_on ? "true" : "false";
+        color: !lambda |-
+          return str_sprintf("[%u, %u, %u, %u]", x.rgbw[0], x.rgbw[1], x.rgbw[2], x.rgbw[3]);
+        brightness: !lambda |-
+          return std::to_string(x.brightness);
+        volume: !lambda |-
+          return std::to_string(x.volume);
+        repeat: !lambda |-
+          return x.repeat ? "true" : "false";
+        clock: !lambda |-
+          return std::to_string(x.clock);
+        seconds: !lambda |-
+          return std::to_string(x.seconds);
+        fade_seconds: !lambda |-
+          return std::to_string(x.fade_seconds);

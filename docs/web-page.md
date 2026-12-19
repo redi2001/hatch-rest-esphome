@@ -70,6 +70,8 @@ Touch-ring items and schedules:
 - A step advances after a timer or after one play of the sound. The last step can stay on until stopped. **Next
   step** skips ahead. **End this step** lists the lengths (5 minutes to 3 hours); **Other…** takes seconds.
 - A new schedule can take a touch-ring item's steps: **Copy from the touch ring**.
+- **Home Assistant event name**: every step sends `esphome.hatch_routine_step` with what it sets as it begins; a name
+  of your own lets automations trigger on it ([routine step events](rest-plus-2-esphome.md#routine-step-events)).
 - The editor is one file, `page/editor.js`, which uses nothing of the page: what a place has of its own (its
   attribute for a press, its colors, effects and icons, its sounds' names) is handed in. The
   [Home Assistant card](https://github.com/redi2001/hatch-rest-card) carries the file word for word and adds a

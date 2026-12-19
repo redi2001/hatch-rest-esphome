@@ -17,6 +17,8 @@
 //      (the name of the step's sound), x.ring ([place, name] of each touch ring item) and x.item(place) (that item as
 //      the Hatch gives it): for "Copy from the touch ring". A place that plays something else with a step says so:
 //      x.plays(step) (its name, "" for nothing) and x.more(step) (what it shows for it under the step's sound).
+//      x.events: this Hatch sends an event to Home Assistant as each step begins, which a step can name (its lists say
+//      step_events).
 //
 // draw(m, x) gives the editor's content. press(a, v, m, x) takes a press and change(k, value, m, x) a changed field;
 // typed(k, value, m) takes what is being typed. press() answers null (not one of the editor's presses) or what
@@ -45,6 +47,13 @@ const EDITOR = (() => {
   // it snoozed or did the usual; without one, it does the usual there (the Hatch's own rule for a schedule it stores).
   const snoozes = (m) => !!(m.wakeAlarm && m.snoozeMinutes);
   const tapOf = (s, m) => (s.timing.tap === 0 || s.timing.tap === TAP_SNOOZE ? (snoozes(m) ? TAP_SNOOZE : 0) : s.timing.tap);
+  // A step's timing as the Hatch takes it. The name of its event for Home Assistant (timing.event) is left out where
+  // it has none.
+  const timingOf = (s, m) => {
+    const { event, ...t } = s.timing;
+    const name = nameOf(event);
+    return { ...t, tap: tapOf(s, m), ...(name ? { event: name } : {}) };
+  };
   const step0 = () => ({ on: true, rgbw: [255, 0, 0, 0], b: 30, rainbow: false, effect: "none", uri: "", vol: 30, clock: 0, loop: true,
     timing: { end: HOLD, seconds: 0, tap: 0, fade_seconds: 1 } });
   // A step's effect ("" for none), and the ones in the light's own color: a new color keeps those going.
@@ -85,9 +94,10 @@ const EDITOR = (() => {
     if (m.steps.some((s) => !s.on && !s.uri && !plays(s, x))) return { say: "Choose a light or sound for every step" };
     if (m.kind === "sched" && !m.days) return { say: "Pick at least one day" };
     const steps = m.steps.map((s) => ({ on: s.on, rgbw: s.rgbw, b: s.b, rainbow: s.on && fx(s, x) === "rainbow", effect: s.on ? fx(s, x) || "none" : "none", uri: s.uri, vol: s.vol, clock: s.clock,
-      loop: s.timing.end !== TRACK && s.loop, timing: { ...s.timing, tap: tapOf(s, m) } }));
+      loop: s.timing.end !== TRACK && s.loop, timing: timingOf(s, m) }));
     const [step, ...extra] = steps;
     const plan = { child_lock: m.childLock, timing: step.timing, extra, wake_alarm: m.wakeAlarm, wait_if_playing: m.waitIfPlaying, snooze_minutes: m.wakeAlarm ? m.snoozeMinutes : 0 };
+    if (x.events) plan.step_events = true;
     // An item that is there is changed in the lists as they were when its editor opened.
     const place = m.i == null ? {} : { i: m.i, ...(m.rev == null ? {} : { rev: m.rev }) };
     if (m.kind === "ring") return { ask: { op: "ring_save", ...place, name, step, plan } };
@@ -144,6 +154,7 @@ const EDITOR = (() => {
       ${s.other ? `<label class="field">Duration in seconds<input type="number" min="1" max="86400" step="1" data-k="e-seconds" value="${t.seconds || ""}"></label>` : ""}
       <label class="field">Light fade in seconds<input type="number" min="0" max="600" step="1" data-k="e-fade" value="${t.fade_seconds}"></label>
       <label class="field">When the top is tapped${pick("e-top", taps, tapOf(s, m))}</label>
+      ${x.events ? `<label class="field">Home Assistant event name (optional)<input type="text" maxlength="32" data-k="e-evname" value="${esc(t.event || "")}" placeholder="lights_out"></label>` : ""}
       <button class="ghost" ${a("e-try")}>${I.play}Try this step on the Hatch</button>
       ${m.steps.length < STEPS ? `<button class="ghost" ${a("e-add-step")}>Add a step</button>` : ""}
       ${x.more ? x.more(s) : ""}</section>`;
@@ -188,6 +199,7 @@ const EDITOR = (() => {
     if (k === "e-name") m.name = String(value);
     else if (k === "e-seconds") m.step.timing.seconds = Math.max(0, Math.min(86400, Math.round(n)));
     else if (k === "e-fade") m.step.timing.fade_seconds = Math.max(0, Math.min(600, Math.round(n)));
+    else if (k === "e-evname") m.step.timing.event = String(value);
     else if (k === "e-snooze") m.snoozeMinutes = Math.max(0, Math.min(60, Math.round(n)));
     else return false;
     return true;

@@ -267,6 +267,12 @@ try {
     await both('e-cancel');
   }
   { const r = await both('addsched'); await screen('Schedule / Add (editor)', r); await both('e-cancel'); await sleep(WAIT); }
+  if (mode === 'sim') {
+    // A step's Home Assistant event, with its name typed in.
+    const r = await both('addsched');
+    for (const s of sides) { const f = s.p.locator(`${s.scope}[data-k="e-evname"]`).first(); if (await f.count()) { await f.fill('lights_out'); await f.evaluate((el) => el.scrollIntoView({ block: 'center', behavior: 'instant' })); } }
+    await sleep(WAIT); await screen('Schedule / Add (editor) / Home Assistant event', r); await both('e-cancel'); await sleep(WAIT);
+  }
   { const r = await both('tab', 'more'); await screen('Settings', r); }
   const groups = [[], []]; for (const [k, s] of sides.entries()) groups[k] = await values(s, 'set');
   for (const g of [...new Set([...groups[0], ...groups[1]])]) {

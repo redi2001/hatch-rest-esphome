@@ -40,6 +40,8 @@ class RoutineHost {
   virtual void routine_run_over() = 0;
   virtual void routine_everything_off() = 0;
   virtual bool routine_snooze() = 0;
+  // A step began (routine.h: RoutineStepEvent). Its `routine` and `schedule` are left to the host.
+  virtual void routine_step_event(const RoutineStepEvent & /*event*/) {}
 };
 
 class RoutineRunner {

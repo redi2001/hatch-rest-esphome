@@ -37,6 +37,8 @@ struct Host : RoutineHost {
   void routine_run_over() override { ++run_overs; }
   void routine_everything_off() override { ++offs; }
   bool routine_snooze() override { ++snoozes; return true; }
+  std::vector<RoutineStepEvent> events;
+  void routine_step_event(const RoutineStepEvent &event) override { events.push_back(event); }
   // The player as it follows what was asked: the last sound plays, or nothing does.
   void follow() {
     const auto &last = sounds.back();
@@ -247,6 +249,41 @@ int main() {
     pass(g, q, 4900); assert(q.step() == 0 && g.seeks == 0);          // its time is up, and the seek is still waited for
     pass(g, q, 200); assert(q.step() == 1);
     std::printf("restart: ok\n");
+  }
+  {  // Steps' events: sent as each step begins (by its timer, a tap, an alarm back from a snooze), with its name and
+     // what it sets; not for a step taken up again after a restart.
+    Host h; RoutineRunner r(h);
+    RoutinePlan &plan = r.plan_buffer();
+    blank(plan);
+    const Favorite first = favourite("hatch-library:///rain.mp3", true, true);
+    plan.first.end = StepEnd::TIMER; plan.first.seconds = 60;
+    plan.extra_count = 2;
+    plan.extra[0] = step("", true, StepEnd::TIMER, 60, StepTap::NEXT);
+    plan.extra[1] = step("hatch-library:///ocean.mp3", false, StepEnd::HOLD);
+    plan.extra[1].volume = 45;
+    assert(set_step_event(plan, 0, "bedtime") && valid_routine_plan(plan, first));
+    const auto said = [](const RoutineStepEvent &e) { return e.event + ":" + std::to_string(e.step) + "/" + std::to_string(e.steps); };
+    r.begin(7, 0, first);
+    assert(h.events.size() == 1 && said(h.events[0]) == "bedtime:1/3");
+    assert(h.events[0].sound == "hatch-library:///rain.mp3" && h.events[0].light_on && h.events[0].repeat &&
+           h.events[0].end == "timer" && h.events[0].seconds == 60 && h.events[0].tap == "next_item");
+    pass(h, r, 60100);
+    assert(r.step() == 1 && h.events.size() == 2 && said(h.events[1]) == ":2/3");   // a step without a name sends one too
+    assert(h.events[1].sound.empty() && h.events[1].tap == "next_step" && h.events[1].effect == "none");
+    assert(r.tap() && r.step() == 2 && h.events.size() == 3 && said(h.events[2]) == ":3/3");
+    assert(!h.events[2].light_on && h.events[2].volume == 45 && h.events[2].sound == "hatch-library:///ocean.mp3" &&
+           h.events[2].end == "hold");
+    r.cancel();
+    r.begin(7, 2, first);                                          // back from a snooze at the last step
+    assert(r.step() == 2 && h.events.size() == 4 && h.events[3].step == 3);
+    Host g; RoutineRunner q(g);
+    q.plan_buffer() = r.plan();
+    q.restore(7, 0, "hatch-library:///rain.mp3", 1000);
+    pass(g, q, 1000);
+    assert(q.step() == 0 && g.events.empty());
+    pass(g, q, 60000);
+    assert(q.step() == 1 && g.events.size() == 1 && g.events[0].step == 2);
+    std::printf("step events: ok\n");
   }
   std::printf("routine runner: ok\n");
   return 0;

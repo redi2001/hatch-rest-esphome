@@ -226,6 +226,7 @@ bool Api::fill_items_(JsonDocument &doc) {
   const int r = ring::ring_size(st);
   doc["rev"] = revision();
   doc["room"] = ring::ring_room(st);
+  doc["step_events"] = true;  // a step can send an event to Home Assistant (timing.event): editors show it
   auto items = doc["ring"].to<JsonArray>();
   for (int i = 0; i < r; i++) {
     auto o = items.add<JsonObject>();
@@ -307,14 +308,14 @@ void Api::item_json_(JsonObject o, const Favorite &favorite) {
   out["wake_alarm"] = plan.wake_alarm != 0;
   out["wait_if_playing"] = plan.wait_if_playing != 0;
   out["snooze_minutes"] = plan.snooze_minutes;
-  internal::timing_json(out["timing"].to<JsonObject>(), plan.first);
+  internal::timing_json(out["timing"].to<JsonObject>(), plan.first, hatch_plus::step_event(plan, 0));
   auto extra = out["extra"].to<JsonArray>();
   for (size_t i = 0; i < plan.extra_count; i++) {
     Favorite f{};
     if (!hatch_plus::make_routine_favorite(plan.extra[i], f)) break;
     auto step = extra.add<JsonObject>();
     internal::step_json(step, f);
-    internal::timing_json(step["timing"].to<JsonObject>(), plan.extra[i].timing);
+    internal::timing_json(step["timing"].to<JsonObject>(), plan.extra[i].timing, hatch_plus::step_event(plan, static_cast<int>(i) + 1));
   }
 }
 Reply Api::library_(const std::string &query) {

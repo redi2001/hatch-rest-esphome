@@ -62,6 +62,70 @@ The example creates and enables no automation.
 The original Rest's touch-ring behaviour is a separate blueprint:
 [`hatch-rest/touch-ring-favorites.yaml`](original-rest-firmware.md#touch-ring-blueprint).
 
+## Routine step events
+
+Every step of a touch-ring item or a schedule sends `esphome.hatch_routine_step` to Home Assistant as it begins,
+with what the step sets; a favourite without a routine sends it as its only step. A step can also have an
+**event name** of your own: type it under the step in the editor (the Hatch's page or the card), such as
+`lights_out`. A name is optional and may be the same in as many steps and schedules as you like, as a trigger ID
+would be. The event is sent when the step begins: when its routine starts, when the step before it ends or is
+skipped, and when a snoozed alarm comes back to it. It is not sent again when a routine comes back after a restart
+or a power cut. A named preset sends none.
+
+| Field | Value |
+|---|---|
+| `device` | the Hatch's own name, as in `esphome.hatch_button` |
+| `event` | the step's event name, `""` when none was given |
+| `routine` | the name of the touch-ring item or schedule's routine |
+| `step` / `steps` | the step that began (1 for the first) and how many the routine has |
+| `schedule` | `true` when a schedule started the run, `false` when it was started by hand |
+| `light_on` | whether the step's light is on |
+| `color` | the light's color, `[red, green, blue, white]`, each 0–255 |
+| `brightness` | the light's brightness, 1–100 |
+| `effect` | the light's effect (`none`, `rainbow`, `candle`, `ocean`, `breathing`, `sound`, `aurora`, `sunset`, `twinkle`) |
+| `sound` | the step's sound (its address, as in the request API's `uri`), `""` for none |
+| `volume` | 0–100 |
+| `repeat` | whether the sound plays on a loop |
+| `clock` | the clock light's level while the step is on, 1–100; 0 leaves the clock to the Hatch |
+| `end` | how the step ends: `hold` (until it is turned off), `timer` (after `seconds`) or `track` (when its track ends) |
+| `seconds` | the step's time, for `end: timer`. A favourite without a routine that has a length of its own (`favorite_timer`) reports `end: timer` with that length when played by hand |
+| `tap` | what a tap on the top does in the step: `next_item`, `next_step`, `snooze` or `ignore` |
+| `fade_seconds` | how long the light takes to fade to the step's |
+
+Numbers and `true`/`false` arrive as Home Assistant's own types. Match a name:
+
+```yaml
+triggers:
+  - trigger: event
+    event_type: esphome.hatch_routine_step
+    event_data:
+      event: lights_out
+actions:
+  - action: light.turn_off
+    target:
+      area_id: nursery
+```
+
+or anything else the event carries, such as the last step of one routine:
+
+```yaml
+triggers:
+  - trigger: event
+    event_type: esphome.hatch_routine_step
+    event_data:
+      routine: Bedtime
+conditions:
+  - condition: template
+    value_template: "{{ trigger.event.data.step == trigger.event.data.steps }}"
+```
+
+Home Assistant adds the Hatch's `device_id`, so one automation can match one Hatch with `event_data.device_id`, or
+every Hatch by leaving it out. The event needs no "Allow the device to perform Home Assistant actions": an event
+in the `esphome.` domain is always let through. In a config of your own, the firmware's `on_routine_step` trigger
+is what sends it: its variable `x` has the fields above (`x.rgbw` for the color); see
+`esphome/hatch-plus-example.yaml`. In the request API a step's event name is its timing's `"event"` (up to 32
+bytes; left out or `""` for none), and `/api/items` says `"step_events": true`.
+
 ## Named presets
 
 Actions `store_preset(index, name)` and `apply_preset(index)` use slots **0–9** (`FAV0`–`FAV9`). In Home Assistant

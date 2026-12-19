@@ -109,6 +109,9 @@ class HatchPlus : public Component, private Actuator, private RoutineHost, priva
     input_.add_button(name, tap, hold);
   }
   void add_button_trigger(Trigger<std::string, std::string> *trigger) { triggers_.push_back(trigger); }
+  // A step of a favourite began (routine.h: RoutineStepEvent): each step of a plan, and a favourite without one as
+  // its only step.
+  void add_step_trigger(Trigger<RoutineStepEvent> *trigger) { step_triggers_.push_back(trigger); }
   // What each button that has a job of its own is set to (the names in BUTTON_JOB_NAMES, a bit a button by its
   // place there): whether it changes the Hatch and whether its taps and holds are told. Off means off, whether
   // Home Assistant is there or not. Kept through a restart. The lock still covers such a button.
@@ -513,6 +516,8 @@ class HatchPlus : public Component, private Actuator, private RoutineHost, priva
   std::function<int(uint64_t)> local_minute_at_;
   // What is on was last started by a person (a favourite, a sound), not by a schedule; not known after a restart.
   bool started_by_hand_{false};
+  // Event metadata survives resume independently of the scheduler's protection for recent manual input.
+  bool step_run_scheduled_{false};
   uint64_t wall_ms_() const;
   void correct_restart_gap_();
   bool gap_pending_{false};
@@ -623,6 +628,9 @@ class HatchPlus : public Component, private Actuator, private RoutineHost, priva
   void routine_run_over() override { scheduler_.end_active(); }
   void routine_everything_off() override { stop(); }
   bool routine_snooze() override { return snooze_schedule(); }
+  void routine_step_event(const RoutineStepEvent &event) override;
+  void send_step_event_(RoutineStepEvent event, int slot);
+  std::vector<Trigger<RoutineStepEvent> *> step_triggers_;
   // While play() runs for a schedule (its start, a late start, an alarm back from a snooze).
   bool applying_schedule_{false};
   // The buttons and the top (input.h), and what their presses ask of the Hatch.
@@ -688,5 +696,9 @@ bool internet_time_arrived();
 class ButtonTrigger : public Trigger<std::string, std::string> {
  public:
   explicit ButtonTrigger(HatchPlus *parent) { parent->add_button_trigger(this); }
+};
+class RoutineStepTrigger : public Trigger<RoutineStepEvent> {
+ public:
+  explicit RoutineStepTrigger(HatchPlus *parent) { parent->add_step_trigger(this); }
 };
 }  // namespace esphome::hatch_plus

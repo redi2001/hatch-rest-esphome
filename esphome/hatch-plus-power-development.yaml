@@ -486,3 +486,55 @@ hatch_plus:
           return button;
         gesture: !lambda |-
           return gesture;
+  on_routine_step:
+  - homeassistant.event:
+      event: esphome.hatch_routine_step
+      data:
+        event: !lambda |-
+          return x.event;
+        routine: !lambda |-
+          return x.routine;
+        effect: !lambda |-
+          return x.effect;
+        sound: !lambda |-
+          return x.sound;
+        end: !lambda |-
+          return x.end;
+        tap: !lambda |-
+          return x.tap;
+      # Numbers, true/false and the colour as Home Assistant's own types (a value in data arrives as text: "2").
+      data_template:
+        step: "{{ step | int }}"
+        steps: "{{ steps | int }}"
+        schedule: "{{ schedule == 'true' }}"
+        light_on: "{{ light_on == 'true' }}"
+        color: "{{ color | from_json }}"
+        brightness: "{{ brightness | int }}"
+        volume: "{{ volume | int }}"
+        repeat: "{{ repeat == 'true' }}"
+        clock: "{{ clock | int }}"
+        seconds: "{{ seconds | int }}"
+        fade_seconds: "{{ fade_seconds | int }}"
+      variables:
+        step: !lambda |-
+          return std::to_string(x.step);
+        steps: !lambda |-
+          return std::to_string(x.steps);
+        schedule: !lambda |-
+          return x.schedule ? "true" : "false";
+        light_on: !lambda |-
+          return x.light_on ? "true" : "false";
+        color: !lambda |-
+          return str_sprintf("[%u, %u, %u, %u]", x.rgbw[0], x.rgbw[1], x.rgbw[2], x.rgbw[3]);
+        brightness: !lambda |-
+          return std::to_string(x.brightness);
+        volume: !lambda |-
+          return std::to_string(x.volume);
+        repeat: !lambda |-
+          return x.repeat ? "true" : "false";
+        clock: !lambda |-
+          return std::to_string(x.clock);
+        seconds: !lambda |-
+          return std::to_string(x.seconds);
+        fade_seconds: !lambda |-
+          return std::to_string(x.fade_seconds);

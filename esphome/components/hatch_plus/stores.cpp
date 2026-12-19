@@ -75,19 +75,35 @@ bool Stores::write_selection() {
 }
 ESPPreferenceObject &Stores::plan_preference_(int record) {
   if (!plan_preference_made_[record]) {
-    plan_preferences_[record] = global_preferences->make_preference<RoutinePlan>(ROUTINE_STORAGE_KEY + record);
+    plan_preferences_[record] = global_preferences->make_preference<PlanRecord>(ROUTINE_STORAGE_KEY + record);
     plan_preference_made_[record] = true;
   }
   return plan_preferences_[record];
 }
+ESPPreferenceObject &Stores::events_preference_(int record) {
+  if (!events_preference_made_[record]) {
+    events_preferences_[record] = global_preferences->make_preference<StepEvents>(STEP_EVENTS_STORAGE_KEY + record);
+    events_preference_made_[record] = true;
+  }
+  return events_preferences_[record];
+}
+// The plan, and the steps' events where they were written with this very plan (routine.h: StepEvents); else none.
 bool Stores::load_plan(const Favorite &favorite, RoutinePlan &plan) {
   const int record = routine_reference(favorite);
   if (record < 0) return false;
-  return plan_preference_(record).load(&plan) && valid_routine_plan(plan, favorite);
+  if (!plan_preference_(record).load(static_cast<PlanRecord *>(&plan))) return false;
+  if (!events_preference_(record).load(&plan.events) || !valid_step_events(plan.events) ||
+      plan.events.plan_hash != plan_record_hash(plan))
+    plan.events = StepEvents{};
+  return valid_routine_plan(plan, favorite);
 }
+// The events first, then the plan they go with, in one write.
 bool Stores::write_plan(int record, const RoutinePlan &plan) {
   if (record < 0 || record >= ROUTINE_RECORDS) return false;
-  return plan_preference_(record).save(&plan) && global_preferences->sync();
+  StepEvents events = plan.events;
+  events.plan_hash = plan_record_hash(plan);
+  return events_preference_(record).save(&events) && plan_preference_(record).save(static_cast<const PlanRecord *>(&plan)) &&
+         global_preferences->sync();
 }
 // The book first, alone; then the copies for earlier builds (schedule_records.h says why in two writes).
 bool Stores::write_book(const ScheduleBook &next) {

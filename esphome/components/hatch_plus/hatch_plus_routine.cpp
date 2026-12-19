@@ -57,6 +57,7 @@ bool HatchPlus::start_favorite_(int index, bool noted) {
 #else
   if (preset) return false;
 #endif
+  step_run_scheduled_ = applying_schedule_;
   begin_favorite_(index);
   if (!preset && load_routine(f, runner_.plan_buffer())) {
     select_(index);
@@ -65,6 +66,17 @@ bool HatchPlus::start_favorite_(int index, bool noted) {
     return true;
   }
   show_favorite_(f, index);
+  // A favourite without a plan is its only step, which ends after its own length where it has one (as the web page
+  // shows it); under a schedule the schedule's length applies.
+  if (!preset) {
+    StepTiming timing{};
+    const int minutes = applying_schedule_ ? 0 : length_minutes(f.timer_code);
+    if (minutes > 0) {
+      timing.end = StepEnd::TIMER;
+      timing.seconds = static_cast<uint32_t>(minutes) * 60u;
+    }
+    send_step_event_(step_event_of(f, timing), index);
+  }
   const std::string sound = sound_of(f);
   const bool has_sound = !sound.empty();
   // The original does not start a sound again that is already playing: it only moves the volume.
@@ -106,6 +118,16 @@ bool HatchPlus::previous() { return play(adjacent_favorite(store_, -1, schedules
 uint32_t HatchPlus::routine_now_ms() const { return millis(); }
 bool HatchPlus::routine_light_on() const {
   return light_sound_.favourite_light_on() || scheduler_.winding_down();
+}
+void HatchPlus::routine_step_event(const RoutineStepEvent &event) { send_step_event_(event, runner_.slot()); }
+void HatchPlus::send_step_event_(RoutineStepEvent event, int slot) {
+  if (!valid_index(slot) || step_triggers_.empty()) return;
+  event.routine = store_.favorites[slot].name;
+  // How this run began, not what else uses its favourite: a schedule can play a touch-ring item too.
+  event.schedule = step_run_scheduled_;
+  ESP_LOGI(TAG, "Step %d of %d of %s began (event \"%s\")", event.step, event.steps, favorite_label_for_(slot).c_str(),
+           event.event.c_str());
+  for (auto *trigger : step_triggers_) trigger->trigger(event);
 }
 void HatchPlus::routine_show_step(const Favorite &f, bool first, uint32_t fade_ms) {
   light_sound_.show_start_light(f, first, fade_ms);

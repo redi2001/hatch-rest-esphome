@@ -3,6 +3,23 @@
 #include "web_api.h"
 
 namespace esphome::hatch_web {
+// Older editors discard unknown timing fields. Refuse a lossy save before changing either store.
+// A current editor acknowledges the full list, including intentionally removed or reordered steps.
+Reply Api::check_step_events_(const Favorite &before, const hatch_plus::RoutinePlan &after, JsonVariantConst plan) {
+  using namespace internal;
+  if (hatch_plus::routine_reference(before) < 0 || (plan["step_events"] | false)) return ok();
+  auto prior = scratch_<hatch_plus::RoutinePlan>();
+  if (!prior || !dev_.routine(before, *prior)) return busy();
+  for (int i = 0; i <= prior->extra_count; ++i) {
+    if (!hatch_plus::step_event(*prior, i)[0] || hatch_plus::step_event(after, i)[0]) continue;
+    // An explicit empty string clears a name. Omission may be an old card editing only brightness.
+    const auto timing = i == 0 ? plan["timing"] : plan["extra"][i - 1]["timing"];
+    if (!timing["event"].is<const char *>())
+      return fail("Update the Hatch card or use the Hatch page to edit steps with event names", 409);
+  }
+  return ok();
+}
+
 Reply Api::op_ring_save_(const Ask &ask) {
   using namespace internal;
   JsonDocument &doc = ask.doc;
@@ -22,6 +39,10 @@ Reply Api::op_ring_save_(const Ask &ask) {
     const int r = ring::ring_size(st);
     if (!fresh && n >= r) return fail("That one is not there any more", 404);
     slot = fresh ? r : static_cast<int>(n);
+    if (!fresh) {
+      const Reply check = check_step_events_(st.favorites.favorites[slot], plan, doc["plan"]);
+      if (check.status != 200) return check;
+    }
     return of(ring::ring_put(st, slot, f));
   }, &plan, &slot);
 }
@@ -71,6 +92,12 @@ Reply Api::op_sched_save_(const Ask &ask) {
   // not part of a save: they stay while the days and the time do, see ring::schedule_put.)
   return edit_([&](ring::Stores &st) {
     int entry;
+    if (!fresh && st.schedules.entries[n].used) {
+      const int old_slot = st.schedules.entries[n].slot;
+      if (!hatch_plus::valid_index(old_slot)) return fail("That one is not there any more", 404);
+      const Reply check = check_step_events_(st.favorites.favorites[old_slot], plan, doc["plan"]);
+      if (check.status != 200) return check;
+    }
     const auto result = ring::schedule_put(st, fresh ? -1 : static_cast<int>(n), f, w, &entry);
     if (result == ring::Result::OK) {
       auto &e = st.schedules.entries[entry];

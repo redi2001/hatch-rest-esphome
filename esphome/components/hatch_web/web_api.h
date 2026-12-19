@@ -93,6 +93,7 @@ class Api {
     return copy;
   }
   bool in_use_(const std::string &uri);
+  Reply check_step_events_(const Favorite &before, const hatch_plus::RoutinePlan &after, JsonVariantConst plan);
   // Changing the ring or the schedules: on a copy, then both records at once. The Hatch holds the only copy of
   // them, so the page and Home Assistant both change it here and each reads the other's change back (revision()).
   template<typename F> Reply edit_(F &&change, const hatch_plus::RoutinePlan *plan = nullptr, const int *slot = nullptr) {

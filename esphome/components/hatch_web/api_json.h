@@ -128,11 +128,19 @@ inline bool step_from(JsonVariantConst v, const std::string &name, Favorite &f, 
   if (!hatch_plus::favorite_from_spec(s, f)) { error = "That sound or light cannot be saved"; return false; }
   return true;
 }
-inline void timing_json(JsonObject o, const hatch_plus::StepTiming &timing) {
+// `event`: the name of the event the step sends to Home Assistant as it begins; left out where it has none.
+inline void timing_json(JsonObject o, const hatch_plus::StepTiming &timing, const char *event = nullptr) {
   o["end"] = static_cast<int>(timing.end);
   o["seconds"] = timing.seconds;
   o["tap"] = static_cast<int>(timing.tap);
   o["fade_seconds"] = timing.light_fade_seconds;
+  if (event != nullptr && event[0]) o["event"] = event;
+}
+// A step's "event" in its timing: the name of its event, kept as sent; absent, null or "" for none.
+inline bool step_event_from(JsonVariantConst timing, hatch_plus::RoutinePlan &plan, int step) {
+  const auto event = timing["event"];
+  if (event.isNull()) return hatch_plus::set_step_event(plan, step, nullptr);
+  return event.is<const char *>() && hatch_plus::set_step_event(plan, step, event.as<const char *>());
 }
 inline bool timing_from(JsonVariantConst input, hatch_plus::StepTiming &timing) {
   long end, seconds;
@@ -151,7 +159,8 @@ inline bool routine_from(JsonVariantConst in, const Favorite &first, hatch_plus:
   if (in.isNull()) return true;  // A single, open-ended step from an older client.
   const auto extra = in["extra"].as<JsonArrayConst>();
   if (extra.isNull() || extra.size() >= hatch_plus::ROUTINE_STEPS ||
-      !in["child_lock"].is<bool>() || !timing_from(in["timing"], plan.first)) return false;
+      !in["child_lock"].is<bool>() || !timing_from(in["timing"], plan.first) || !step_event_from(in["timing"], plan, 0))
+    return false;
   plan.child_lock = in["child_lock"].as<bool>();
   if (!in["wake_alarm"].isNull() || !in["wait_if_playing"].isNull() || !in["snooze_minutes"].isNull()) {
     long minutes;
@@ -165,7 +174,8 @@ inline bool routine_from(JsonVariantConst in, const Favorite &first, hatch_plus:
     auto &step = plan.extra[plan.extra_count++];
     Favorite f{};
     const char *error = "";
-    if (!step_from(entry, "", f, error) || !timing_from(entry["timing"], step.timing)) return false;
+    if (!step_from(entry, "", f, error) || !timing_from(entry["timing"], step.timing) ||
+        !step_event_from(entry["timing"], plan, plan.extra_count)) return false;
     const auto s = hatch_plus::spec_of_favorite(f);
     std::memcpy(step.rgbw, s.rgbw, sizeof(step.rgbw));
     step.brightness = pct(s.brightness);

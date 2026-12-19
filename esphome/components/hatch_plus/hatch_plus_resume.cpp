@@ -251,6 +251,8 @@ void HatchPlus::restore_routine_(const ResumeRecord &r) {
     if (routine_reference(f) != note.record || !load_routine(f, runner_.plan_buffer()) || note.step > runner_.plan().extra_count) continue;
     const char *uri = note.step == 0 ? f.uri : runner_.plan().extra[note.step - 1].uri;
     if (r.playing ? std::strcmp(uri, r.uri) != 0 : uri[0] != 0) return;
+    // Only a scheduled start records a schedule index. A manual play can use that exact same favorite.
+    step_run_scheduled_ = valid_schedule_index(note.schedule);
     runner_.restore(static_cast<int>(slot), note.step, uri, note.elapsed_ms);
     if (valid_schedule_index(note.schedule) && schedules_.entries[note.schedule].used &&
         schedules_.entries[note.schedule].slot == slot) scheduler_.set_active_schedule(note.schedule);

@@ -26,7 +26,7 @@ static bool near(float a, float b, float d = 0.02f) { return std::fabs(a - b) < 
 // The stored records keep their sizes and the places of the bytes that have two names.
 static_assert(sizeof(LegacyFavorite) == 288 && sizeof(Favorite) == 492 && sizeof(FavoriteStore) == 4928, "favourite records");
 static_assert(sizeof(ResumeRecord) == 304 && sizeof(ResumeCarry) == 328 && sizeof(RoutineResume) == 20, "restart notes");
-static_assert(sizeof(RoutineStep) == 276 && sizeof(RoutinePlan) == 572, "plan record");
+static_assert(sizeof(RoutineStep) == 276 && sizeof(PlanRecord) == 572 && sizeof(StepEvents) == 108, "plan records");
 static_assert(sizeof(ScheduleStore) == 72 && sizeof(ScheduleFades) == 20 && sizeof(ScheduleExtras) == 36 && sizeof(LegacyScheduleExtras) == 28, "schedule records");
 static_assert(sizeof(NoteTime) == 24 && sizeof(MinuteMark) == 16 && sizeof(NightLightStore) == 28, "small records");
 static_assert(sizeof(RunNote) == 16, "the run note has no padding");
@@ -111,6 +111,37 @@ static void fresh(uint32_t at) { preferences = Preferences{}; clock_ms = at; for
 
 int main() {
   setvbuf(stdout, nullptr, _IONBF, 0);
+  // A manual play of the same favorite as a schedule must stay manual after a restart.
+  for (bool scheduled : {false, true}) {
+    fresh(15000);
+    RoutinePlan plan{};
+    plan.extra_count = 1;
+    plan.first.end = StepEnd::TIMER; plan.first.seconds = 120; plan.first.tap = StepTap::NEXT;
+    auto &second = plan.extra[0];
+    second.light_on = 1; second.rgbw[3] = 255; second.brightness = 80;
+    assert(set_step_event(plan, 1, "lights_out"));
+    std::vector<RoutineStepEvent> events;
+    Trigger<RoutineStepEvent> trigger;
+    trigger.callbacks.push_back([&](RoutineStepEvent e) { events.push_back(e); });
+    {
+      Rig r; schedule(r, 30, &plan);
+      r.controller.add_step_trigger(&trigger);
+      r.run(7000);
+      if (scheduled) r.tick(2, 6, 0, 100);
+      else assert(r.controller.play(r.controller.schedule_store().entries[0].slot));
+      r.run(30000);
+      assert(r.player.playing && valid_resume(note) && events.size() == 1 && events.front().schedule == scheduled);
+    }
+    {
+      Rig r;
+      r.controller.add_step_trigger(&trigger);
+      r.run(12000);
+      assert(r.controller.routine_step() == 0 && events.size() == 1);
+      r.run(110000);
+      assert(events.size() == 2 && events.back().step == 2 && events.back().event == "lights_out");
+      assert(events.back().schedule == scheduled);
+    }
+  }
   {  // The two kinds of moment, at this uptime and across the clock's wrap.
     Since since; Deadline deadline;
     const uint32_t now = millis();
@@ -154,6 +185,41 @@ int main() {
     r.run(10 * MIN);
     assert(!r.player.playing && !r.light.remote_values.on);
     std::printf("once and snooze: ok\n");
+  }
+  {  // A step's event says whether a schedule began the run: the same favourite played by hand says it did not.
+    fresh(15000);
+    RoutinePlan plan{};
+    assert(set_step_event(plan, 0, "lights_out"));
+    Rig r; schedule(r, 30, &plan);
+    Trigger<RoutineStepEvent> trigger; std::vector<std::string> sent;
+    trigger.callbacks.push_back([&](RoutineStepEvent e) {
+      sent.push_back(e.event + ":" + std::to_string(e.step) + "/" + std::to_string(e.steps) + (e.schedule ? ":schedule" : ":hand"));
+    });
+    r.controller.add_step_trigger(&trigger);
+    r.run(7000);
+    r.tick(2, 6, 0, 100); r.run(8000);
+    assert(r.player.playing && sent == std::vector<std::string>{"lights_out:1/1:schedule"});
+    assert(r.controller.play(r.controller.schedule_store().entries[0].slot));
+    r.run(1000);
+    assert(sent.size() == 2 && sent.back() == "lights_out:1/1:hand");
+    // A favourite without a plan is its only step, and sends its event as one, with what it sets.
+    fresh(15000);
+    Rig plain; schedule(plain, 30);
+    std::vector<RoutineStepEvent> got;
+    Trigger<RoutineStepEvent> again;
+    again.callbacks.push_back([&](RoutineStepEvent e) { got.push_back(e); });
+    plain.controller.add_step_trigger(&again);
+    plain.run(7000);
+    plain.tick(2, 6, 0, 100); plain.run(8000);
+    const Favorite &f = plain.controller.favorite_store().favorites[plain.controller.schedule_store().entries[0].slot];
+    assert(plain.player.playing && got.size() == 1 && got[0].event.empty() && got[0].step == 1 && got[0].steps == 1);
+    assert(got[0].schedule && got[0].routine == f.name && got[0].sound == sound_of(f) && got[0].end == "hold");
+    // Played by hand with a length of its own (Home Assistant's favorite_timer), it says it ends after that time.
+    const int slot = plain.controller.schedule_store().entries[0].slot;
+    assert(plain.controller.set_favorite_timer(slot, 20) && plain.controller.play(slot));
+    plain.run(1000);
+    assert(got.size() == 2 && !got[1].schedule && got[1].end == "timer" && got[1].seconds == 1200);
+    std::printf("step events: ok\n");
   }
   {  // A snoozed alarm comes back as the alarm it was: its light at once, its sound at its volume, its end kept.
     fresh(20000);
