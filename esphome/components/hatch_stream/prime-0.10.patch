@@ -1,0 +1,59 @@
+--- a/src/sync_task.cpp
++++ b/src/sync_task.cpp
+@@ -294,6 +294,20 @@
+ // Private sync helpers
+ // ============================================================================
+ 
++// At 48 kHz mono, 1024 bytes covers one 10 ms DMA buffer plus just 32 frames.
++// Give the sink full buffers before the first playback report. Use only
++// unused decoder storage before loading the first chunk. No extra allocation.
++static constexpr uint32_t FLAC_PRIME_MS = 50;
++static constexpr size_t FLAC_PRIME_BYTES = FLAC_PRIME_MS * 48 * 2;
++static bool prime_flac(const SyncContext& context) {
++    return context.initial_decode && context.decoder != nullptr &&
++           context.decode_buffer.available() == 0 && context.decode_buffer.free() >= FLAC_PRIME_BYTES &&
++           context.decoder->get_current_codec() == SendspinCodecFormat::FLAC &&
++           context.current_stream_info.get_sample_rate() == 48000 &&
++           context.current_stream_info.get_bits_per_sample() == 16 &&
++           context.current_stream_info.get_channels() == 1;
++}
++
+ SyncTaskState SyncTask::handle_initial_sync(SyncContext& sync_context) {
+     if (!sync_context.initial_decode) {
+         // Priming done. process_playback_progress() queued the extra startup silence on the first
+@@ -308,7 +322,9 @@
+ 
+     if (sync_context.silence_remaining == 0) {
+         sync_context.silence_remaining = frame_aligned_silence_bytes(
+-            sync_context.current_stream_info, PlayerRoleConfig::INITIAL_SYNC_PRIMING_MS);
++            sync_context.current_stream_info,
++            prime_flac(sync_context) ? (sync_context.queued_audio.frames() == 0 ? FLAC_PRIME_MS : 20U)
++                                     : PlayerRoleConfig::INITIAL_SYNC_PRIMING_MS);
+     }
+     this->send_pending_silence(sync_context);
+ 
+@@ -501,7 +517,14 @@
+         return;
+     }
+ 
+-    size_t chunk = std::min<size_t>(sync_context.silence_remaining, sizeof(silence_scratch));
++    const bool first_fill = prime_flac(sync_context);
++    size_t chunk = std::min<size_t>(sync_context.silence_remaining,
++                                    first_fill ? FLAC_PRIME_BYTES : sizeof(silence_scratch));
++    uint8_t* zeros = silence_scratch;
++    if (first_fill) {
++        zeros = sync_context.decode_buffer.get_buffer_end();
++        std::memset(zeros, 0, chunk);
++    }
+     // Push whole frames only: the scratch size is not necessarily a multiple of bytes_per_frame
+     // (e.g. 24-bit stereo), and unaligned writes would mis-account playtime in track_sent_audio()
+     // and can violate frame-alignment expectations of some sinks. silence_remaining is itself
+@@ -512,7 +535,7 @@
+             chunk = std::min<size_t>(sync_context.silence_remaining, sync_context.bytes_per_frame);
+         }
+     }
+-    const size_t bytes_written = this->write_to_sink(sync_context, silence_scratch, chunk);
++    const size_t bytes_written = this->write_to_sink(sync_context, zeros, chunk);
+     this->track_sent_audio(sync_context, bytes_written);
+     sync_context.silence_remaining -= bytes_written;
+     if (bytes_written == 0) {

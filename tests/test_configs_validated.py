@@ -38,7 +38,10 @@ def gift():
 def test_every_shipped_config_is_valid(name, subs):
     """The release image, the Bluetooth build, the example a build of one's own starts from and the config for a
     Hatch that goes to another house: ESPHome takes each, with every package on top of it and every id found."""
-    assert resolved(name, **subs)["esphome"]["name"]
+    config = resolved(name, **subs)
+    assert config["esphome"]["name"]
+    # ESP-IDF 6 removed the legacy calibration API used by the power controller.
+    assert config["esp32"]["framework"]["version"] == "5.5.6"
 
 
 def test_a_release_image_without_a_key_is_refused():

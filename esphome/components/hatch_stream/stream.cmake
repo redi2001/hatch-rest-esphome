@@ -1,5 +1,4 @@
-# ESPHome 2026.10.0 and sendspin-cpp 0.9.3. Work on build-local copies so
-# other builds keep their original dependencies. Fail if either patch drifts.
+# Work on build-local copies. Fail if a patch drifts or the Sendspin version is untested.
 include_guard(GLOBAL)
 
 function(hatch_patch component root relative patch)
@@ -38,7 +37,19 @@ endfunction()
 function(hatch_stream_sources)
   hatch_patch(src "${CMAKE_SOURCE_DIR}/src" esphome/components/wifi/wifi_component.cpp boot-scan.patch)
   idf_component_get_property(sendspin sendspin__sendspin-cpp COMPONENT_DIR)
-  hatch_patch(sendspin__sendspin-cpp "${sendspin}" src/sync_task.cpp recovery.patch)
+  set(manifest "${sendspin}/idf_component.yml")
+  set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${manifest}")
+  file(STRINGS "${manifest}" version REGEX "^version: ")
+  if(version STREQUAL "version: 0.9.3")
+    set(patch recovery.patch)
+  elseif(version STREQUAL "version: 0.10.0")
+    # Sendspin now handles starvation and partially late chunks itself.
+    # Only the initial fill for the Hatch speaker still needs adjusting.
+    set(patch prime-0.10.patch)
+  else()
+    message(FATAL_ERROR "Review Hatch audio patches for sendspin-cpp (${version})")
+  endif()
+  hatch_patch(sendspin__sendspin-cpp "${sendspin}" src/sync_task.cpp "${patch}")
 endfunction()
 
 # The IDF component libraries are available after project() returns.

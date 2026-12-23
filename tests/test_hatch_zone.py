@@ -68,8 +68,9 @@ def test_the_timezone_from_every_source_and_on_the_nights_the_clocks_change(tmp_
     json = sorted(ROOT.glob("esphome/.esphome/build/*/managed_components/bblanchon__arduinojson/src/ArduinoJson.h"))
     if not json:
         pytest.skip("build the firmware once: the JSON library comes with a build")
-    # ESPHome's own timezone code, as the firmware is built with it; nothing else of ESPHome is on the include path.
-    time_dir = Path(esphome.__file__).parent / "components/time"
+    # Build the installed timezone code with only the host and timezone feature flags.
+    package = Path(esphome.__file__).parent
+    time_dir = package / "components/time"
     inc = tmp_path / "inc/esphome"
     (inc / "components/time").mkdir(parents=True)
     (inc / "core").mkdir()
@@ -77,11 +78,20 @@ def test_the_timezone_from_every_source_and_on_the_nights_the_clocks_change(tmp_
         shutil.copy(time_dir / name, inc / "components/time" / name)
     (inc / "core/defines.h").write_text("#pragma once\n#define USE_HOST\n#define USE_TIME_TIMEZONE\n")
     (tmp_path / "inc/reported_zones.h").write_text(reported_header() + page_zones_header(tmp_path))
+    # Newer ESPHome moved UTC calendar math from posix_tz.cpp to core/time.cpp.
+    flags = [shutil.which("c++"), "-std=c++20", "-O1", "-Wall", "-Wextra", "-Werror", "-fsanitize=address,undefined",
+             "-Wno-unused-function", "-I", str(tmp_path / "inc")]
+    clock = []
+    if (package / "core/time_utc.h").exists():
+        # Compile separately so the scheduler's test doubles cannot shadow ESPHome's core headers.
+        clock = [str(tmp_path / "time.o")]
+        subprocess.run([*flags, "-isystem", str(package.parent), "-c", str(package / "core/time.cpp"),
+                        "-o", *clock], check=True)
+        shutil.copy(package / "core/time_utc.h", inc / "core")
     exe = tmp_path / "zone_test"
-    subprocess.run([shutil.which("c++"), "-std=c++20", "-O1", "-Wall", "-Wextra", "-Werror", "-fsanitize=address,undefined",
-                    "-Wno-unused-function", "-DHATCH_SCHEDULER_HARNESS_ONLY", "-I", str(tmp_path / "inc"), "-I", str(ROOT), "-I", str(WEB), "-I", str(PLUS),
+    subprocess.run([*flags, "-DHATCH_SCHEDULER_HARNESS_ONLY", "-I", str(ROOT), "-I", str(WEB), "-I", str(PLUS),
                     "-I", str(ROOT / "tests/host/hatch_web"), "-I", str(ROOT / "tests/host/hatch_plus"), "-isystem", str(json[0].parent),
-                    str(ROOT / "tests/host/hatch_web/zone_test.cpp"), str(inc / "components/time/posix_tz.cpp"),
+                    str(ROOT / "tests/host/hatch_web/zone_test.cpp"), str(inc / "components/time/posix_tz.cpp"), *clock,
                     str(PLUS / "scheduler.cpp"), str(PLUS / "scheduler_run.cpp"), "-o", str(exe)], check=True)
     out = subprocess.run([str(exe)], check=True, capture_output=True, text=True).stdout
     assert "zones: ok" in out

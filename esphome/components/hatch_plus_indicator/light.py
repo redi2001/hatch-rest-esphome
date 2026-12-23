@@ -112,6 +112,9 @@ async def to_code(config):
     light_config = {k: v for k, v in config.items() if k != CONF_START_EFFECT}
     await light.register_light(var, light_config)
     state = await cg.get_variable(config[CONF_ID])
+    # Automatic is attached directly, so ESPHome cannot infer this from YAML effects.
+    if _esphome_at_least(2026, 11):
+        cg.add_define("USE_LIGHT_EFFECTS")
     effect = cg.new_Pvariable(config[CONF_AUTOMATIC_ID], var)
     cg.add(var.attach_automatic(state, effect))
     cg.add(var.set_start_automatic(automatic))
