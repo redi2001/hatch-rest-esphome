@@ -293,18 +293,20 @@ int main() {
       assert(button(R"({"op":"button","name":"touch","tell":false})") == 500 && fw.dev.jobs.no_tell == 0);
       fw.dev.fail_save = false;
       assert(fw.api.handle(Request{true, "/api/do", "", R"({"op":"spoken","on":true})", false}).status == 200 && fw.dev.spoken_now == 1);
-      // A replacement is separate from first setup and requires a fresh physical confirmation.
+      // Only a confirmed change from the home page. The setup network has its own gated operations.
       Rig change;
-      const std::string network = R"({"op":"wifi_change","ssid":"Elsewhere","password":"example-only"})";
+      const std::string network = R"({"op":"wifi_change","ssid":"Elsewhere","password":"example-only","confirmed":true})";
       auto connect = [&](const std::string &body, bool ap = false) {
         return change.api.handle(Request{true, "/api/do", "", body, ap}).status;
       };
-      assert(connect(network) == 403);
-      change.dev.wifi_pressed = true;
       assert(connect(network, true) == 403);
-      assert(connect(R"({"op":"wifi_change","ssid":"","password":"example-only"})") == 400);
-      assert(connect(R"({"op":"wifi_change","ssid":"Other","password":"short"})") == 400);
+      assert(connect(R"({"op":"wifi_change","ssid":"Other","password":"example-only"})") == 400);
+      assert(connect(R"({"op":"wifi_change","ssid":"Other","password":"example-only","confirmed":"true"})") == 400);
+      assert(connect(R"({"op":"wifi_change","ssid":"","password":"example-only","confirmed":true})") == 400);
+      assert(connect(R"({"op":"wifi_change","ssid":"Other","password":"short","confirmed":true})") == 400);
+      assert(change.dev.log.empty());
       assert(connect(network) == 200 && change.dev.log.back() == "try Elsewhere");
+      change.dev.wifi_kept = false;
       assert(connect(network) == 403);
       // Where the page needs no password, the set-up goes without one; never from the home network.
       Rig open;
@@ -1416,6 +1418,8 @@ lines")", R"("a name that is far too long for a step's event")"})
     Rig first;
     first.dev.first_login = true;
     ha_do(first, R"({"op":"wifi_setup","ssid":"x","password":"12345678"})", status);
+    assert(status == 403);
+    ha_do(first, R"({"op":"wifi_change","ssid":"x","password":"12345678","confirmed":true})", status);
     assert(status == 403);
     assert(done(first, save) && status == 200);
     Request about;

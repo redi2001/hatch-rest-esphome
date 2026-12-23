@@ -58,13 +58,12 @@ function render() {
       : `<section><form id="network-form" method="post" autocomplete="off">
           <label class="field">New Wi-Fi name<input name="ssid" type="text" required maxlength="32" autocapitalize="none" autocorrect="off" spellcheck="false"></label>
           <label class="field">Wi-Fi password<input name="password" type="password" autocomplete="new-password" minlength="8" maxlength="63" placeholder="Leave blank for an open network"></label>
-          <p>Use a 2.4 GHz network. Press the two-arrows button underneath twice, then tap Connect within a minute.</p>
-          <p>The Hatch will restart. If it can't join, it will return to the current network.</p>
+          <p>Use a 2.4 GHz network.</p>
           <p id="network-status" role="status" data-own></p>
           <button class="primary" type="submit">Connect</button>
           <button type="button" class="ghost" data-a="network-cancel">Cancel</button>
         </form></section>`, "network");
-    put("#foot", ""); put("#over", "");
+    put("#foot", ""); renderOverlay();
     return;
   }
   if (S.passwordSaved || S.passwordForm) {
@@ -96,8 +95,7 @@ function render() {
   put(".scroll", (e || S.pick ? "" : notes() + (S.tab === "play" && playSide() === "sound" ? "" : volRow())) + (S.pick ? picker() : e ? editor() : ({ sched, more }[S.tab] || play)()), view);
   put("#foot", S.pick ? `<footer><button class="ghost" data-a="pickback">${I.back}Back</button></footer>` : e ? `<footer><button class="ghost" data-a="e-cancel">Cancel</button><button class="primary" data-a="e-save">Save</button></footer>`
     : `<div class="tabs">${[["play", "Play", I.music], ["sched", "Schedule", I.cal], ["more", "Settings", I.cog]].map(([v, l, i]) => `<button class="${S.tab === v ? "on" : ""}" data-a="tab" data-v="${v}" aria-pressed="${S.tab === v}">${i}${l}</button>`).join("")}</div>`);
-  put("#over", (S.toast ? `<div class="toast" role="status">${esc(S.toast)}</div>` : "") + (S.ask ? `<div class="sheet"><div><h2>${esc(S.ask.title)}</h2>${S.ask.text ? `<p>${esc(S.ask.text)}</p>` : ""}${S.ask.input == null ? "" : `<input class="search" type="text" data-k="ask" maxlength="48" value="${esc(S.ask.input)}" aria-label="${esc(S.ask.title)}">`}
-    <button class="primary ${S.ask.danger ? "danger" : ""}" data-a="ask-yes">${esc(S.ask.ok)}</button><button class="ghost" data-a="ask-no">Cancel</button></div></div>` : ""));
+  renderOverlay();
   fitRows();
 }
 // Brings a part of the page to what it should show. A new screen is put in whole (and rises in once); the same screen
@@ -112,6 +110,10 @@ function fitRows() {
     while (row.scrollWidth > row.clientWidth + 1 && f > 11) { f -= 0.5; row.style.setProperty("--kf", `${f}px`); }
     S.kf = f;
   }
+}
+function renderOverlay() {
+  put("#over", (S.toast ? `<div class="toast" role="status">${esc(S.toast)}</div>` : "") + (S.ask ? `<div class="sheet"><div><h2>${esc(S.ask.title)}</h2>${S.ask.text ? `<p>${esc(S.ask.text)}</p>` : ""}${S.ask.input == null ? "" : `<input class="search" type="text" data-k="ask" maxlength="48" value="${esc(S.ask.input)}" aria-label="${esc(S.ask.title)}">`}
+    <button class="primary ${S.ask.danger ? "danger" : ""}" data-a="ask-yes">${esc(S.ask.ok)}</button><button class="ghost" data-a="ask-no">Cancel</button></div></div>` : ""));
 }
 function put(sel, html, view) {
   const el = $(sel);

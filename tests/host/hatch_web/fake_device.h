@@ -37,10 +37,7 @@ class FakeDevice : public Device {
   TravelNow travel_now() override { return trip; }
   bool set_travel(bool on) override { if (!trip.supported) return false; trip.on = on; log.push_back(on ? "travel on" : "travel off"); return true; }
   bool wifi_kept{true};
-  bool wifi_pressed{false};
-  bool wifi_change_ready() override { return wifi_pressed; }
   bool change_wifi(const std::string &ssid, const std::string &) override {
-    wifi_pressed = false;
     log.push_back("try " + ssid);
     return true;
   }

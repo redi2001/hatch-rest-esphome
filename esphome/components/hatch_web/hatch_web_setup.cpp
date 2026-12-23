@@ -29,15 +29,11 @@ static scan::Scan setup_scan(5);
 static bool start_setup_scan();
 // A connected Hatch tries replacement credentials in RAM. Its normal boot record stays untouched until
 // the new network has actually assigned an address. A power cut or a failed attempt brings the old one back.
-bool HatchWeb::wifi_change_ready() {
-  return this->wifi_pressed_ != 0 && static_cast<uint32_t>(millis() - this->wifi_pressed_) < 60000u;
-}
 bool HatchWeb::change_wifi(const std::string &ssid, const std::string &password) {
   auto *wifi = wifi::global_wifi_component;
-  if (!this->wifi_change_ready() || wifi == nullptr || !wifi->is_connected() || this->radio_taken_ ||
+  if (wifi == nullptr || !wifi->is_connected() || this->radio_taken_ ||
       this->wifi_apply_at_ || this->wifi_try_at_ || this->wifi_timeout_ || this->join_pending_ ||
       this->start_over_at_ || this->restart_at_ || this->update_on_trial_ || this->update_now().state == 3) return false;
-  this->wifi_pressed_ = 0;
   this->pending_ssid_ = ssid;
   this->pending_password_ = password;
   this->wifi_try_at_ = (millis() + 1000u) | 1u;  // let the page receive the reply
@@ -46,7 +42,6 @@ bool HatchWeb::change_wifi(const std::string &ssid, const std::string &password)
 void HatchWeb::change_wifi_loop_() {
   auto *wifi = wifi::global_wifi_component;
   const uint32_t now = millis();
-  if (this->wifi_pressed_ && (!wifi || !wifi->is_connected() || !this->wifi_change_ready())) this->wifi_pressed_ = 0;
   if (this->wifi_try_at_ && static_cast<int32_t>(now - this->wifi_try_at_) >= 0) {
     this->wifi_try_at_ = 0;
     this->wifi_timeout_ = (now + 40000u) | 1u;
@@ -78,7 +73,7 @@ void HatchWeb::change_wifi_loop_() {
   this->restart();
 }
 void HatchWeb::setup_loop_() {
-  if (this->wifi_pressed_ || this->wifi_try_at_ || this->wifi_timeout_) this->change_wifi_loop_();
+  if (this->wifi_try_at_ || this->wifi_timeout_) this->change_wifi_loop_();
   if (this->wifi_apply_at_ != 0 && static_cast<int32_t>(millis() - this->wifi_apply_at_) >= 0) {
     this->wifi_apply_at_ = 0;
     wifi::global_wifi_component->save_wifi_sta(this->pending_ssid_, this->pending_password_);
@@ -292,7 +287,6 @@ void HatchWeb::open_setup() {
 #ifdef USE_HATCH_WEB_SETUP
   if (this->off_ || this->is_failed()) return;
   auto *wifi = wifi::global_wifi_component;
-  if (wifi != nullptr && wifi->is_connected()) this->wifi_pressed_ = millis();
   if (wifi != nullptr && !wifi->is_connected()) {
     const auto ip = wifi->wifi_soft_ap_ip();
     if (ip.is_set()) {

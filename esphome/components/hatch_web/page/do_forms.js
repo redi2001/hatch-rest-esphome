@@ -40,10 +40,12 @@ async function changeNetwork(ev) {
   const form = ev.target, status = $("#network-status", form);
   const ssid = form.elements.ssid.value, password = form.elements.password.value;
   S.networkBusy = true;
-  status.textContent = "Connecting…";
   try {
+    if (!await ask({ title: "Change network?", ok: "Change network",
+      text: `The Hatch will try “${ssid}” and restart. If it can’t connect, it will return to the current network in about a minute.` })) return;
+    status.textContent = "Connecting…";
     const r = await fetch("/api/do", { method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ op: "wifi_change", ssid, password }) });
+      body: JSON.stringify({ op: "wifi_change", ssid, password, confirmed: true }) });
     const j = await r.json();
     if (!r.ok || !j.ok) { status.textContent = j.error || "Could not change networks."; return; }
     form.reset();

@@ -196,7 +196,6 @@ class HatchWeb final : public Component, public AsyncWebHandler, public Device, 
 #ifdef USE_HATCH_WEB_SETUP
   std::vector<WifiSeen> wifi_seen() override { return seen_; }
   void wifi_scan() override { scan_at_ = millis() | 1u; }
-  bool wifi_change_ready() override;
   bool change_wifi(const std::string &ssid, const std::string &password) override;
   std::string join_failed() override { return join_failed_; }
 #endif
@@ -416,7 +415,7 @@ class HatchWeb final : public Component, public AsyncWebHandler, public Device, 
 #endif
 #ifdef USE_HATCH_WEB_SETUP
   uint32_t wifi_apply_at_{0};
-  uint32_t wifi_pressed_{0}, wifi_try_at_{0}, wifi_timeout_{0};
+  uint32_t wifi_try_at_{0}, wifi_timeout_{0};
   void change_wifi_loop_();
   uint32_t ready_at_{0};
   // While the Hatch offers its own Wi-Fi, every name asked of it is the Hatch (a phone that joins then opens the

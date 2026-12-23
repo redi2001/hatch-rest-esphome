@@ -146,8 +146,12 @@ await section('first look: an empty Hatch that does not know where it is', async
   await type('#network-form [name="ssid"]', 'Another network');
   await type('#network-form [name="password"]', 'example-only');
   await tap('#network-form [type="submit"]');
-  await p.locator('#network-status').filter({hasText: 'two-arrows'}).waitFor({timeout: 3000});
-  ok((await state()).wifi.ssid === 'home-wifi', 'changing networks requires a physical double press');
+  ok((await txt('.sheet')).includes('Another network') && !(await txt('.sheet')).includes('example-only'), 'confirm the chosen Wi-Fi without the password');
+  await tap('[data-a="ask-no"]');
+  ok(!(await log()).includes('try Another network'), 'cancel leaves the Wi-Fi unchanged');
+  await tap('#network-form [type="submit"]');
+  await tap('[data-a="ask-yes"]');
+  ok((await log()).includes('try Another network') && (await txt()).includes('Trying Another network'), 'confirmation starts the Wi-Fi change');
   await tap('[data-a="network-cancel"]');
   await tap('[data-a="network-open"]');
   ok(await p.locator('#network-form [name="password"]').inputValue() === '', 'cancel clears the Wi-Fi password');

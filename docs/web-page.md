@@ -125,13 +125,16 @@ for its people: [Your Hatch](your-hatch.md). Build and updates: [release.md](rel
 ### Change network
 
 On the Hatch’s local page, **Settings → Wi-Fi → Change network** accepts a replacement network on both models.
-Press the two-arrows button twice after filling in the form, then tap **Connect** within a minute.
+Enter the new Wi-Fi name and password, tap **Connect**, then confirm the network name.
 The local page uses HTTP. Enter network details only on a trusted network.
 
-The page sends `wifi_change` over the current Wi-Fi. Each attempt needs a fresh double press. The Hatch tries
-the new settings in memory and saves them only after joining the requested network and receiving an IPv4 address.
-It restarts with the saved network after success or a 40-second timeout. The separate setup network still uses
-`wifi_setup` and `first_setup`. Home Assistant cannot submit replacement credentials through these requests.
+Anyone with access to the page on the current network can confirm a change. The page sends `wifi_change` with
+`confirmed: true`. On the Hatch’s setup hotspot, the physical button requirement still applies when it has a saved
+network.
+
+The Hatch tries the new settings in memory and saves them only after joining the requested network and
+receiving an IPv4 address. It restarts with the saved network after success or a 40-second timeout.
+The separate setup network still uses `wifi_setup` and `first_setup`. Home Assistant cannot submit replacement credentials through these requests.
 
 ### Timezone
 

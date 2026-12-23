@@ -34,7 +34,7 @@ Use a trusted network. If you just installed firmware, give the Hatch three minu
 
 1. Go to **Settings → Wi-Fi → Change network**.
 2. Enter the new 2.4 GHz network name and password. Leave the password blank only for an open network.
-3. Press the two-arrows button underneath twice in quick succession, then tap **Connect** within a minute.
+3. Tap **Connect**, check the network name, and confirm with **Change network**.
 4. The Hatch tries the new network and restarts. Join that network on your phone and open the Hatch’s page again.
    Its IP address may have changed.
 
