@@ -183,6 +183,7 @@ class Api {
   Reply op_wifi_scan_(const Ask &ask);
   Reply op_browser_password_clear_(const Ask &ask);
   Reply op_wifi_setup_(const Ask &ask);
+  Reply op_wifi_change_(const Ask &ask);
   Reply op_label_(const Ask &ask);
   Reply op_zone_(const Ask &ask);
   Reply op_zone_auto_(const Ask &ask);

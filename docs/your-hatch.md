@@ -27,6 +27,20 @@ Once the Hatch has a Wi-Fi, its own `hatch-xxxxxx` network (which it opens when 
 what is on. To change something there, press the two-arrows button underneath twice: the Hatch says "Changes are
 allowed now", for 5 minutes. Updates, starting over, the page password and recordings are taken only over your home Wi-Fi.
 
+## Change network
+
+On a Rest or Rest+ running 2026.12.74 or newer, open the Hatch’s own page on its current Wi-Fi.
+Use a trusted network. If you just installed firmware, give the Hatch three minutes to finish its startup check.
+
+1. Go to **Settings → Wi-Fi → Change network**.
+2. Enter the new 2.4 GHz network name and password. Leave the password blank only for an open network.
+3. Press the two-arrows button underneath twice in quick succession, then tap **Connect** within a minute.
+4. The Hatch tries the new network and restarts. Join that network on your phone and open the Hatch’s page again.
+   Its IP address may have changed.
+
+If the Hatch cannot join within 40 seconds, it restarts with the previous network. Favorites and schedules stay
+in place. If the original network is already gone, join the Hatch’s own Wi-Fi and follow the setup steps above.
+
 ## Using it
 
 - Tap the top to step through the saved lights and sounds; hold it to turn off.

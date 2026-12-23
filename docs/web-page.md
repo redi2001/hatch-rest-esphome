@@ -122,6 +122,17 @@ for its people: [Your Hatch](your-hatch.md). Build and updates: [release.md](rel
    (`hatch_plus/interlude.h`); the set-up's lines are not said over a sound. The Hatch's volume is put back after a
    line (`hatch_web/voice.h`).
 
+### Change network
+
+On the Hatch’s local page, **Settings → Wi-Fi → Change network** accepts a replacement network on both models.
+Press the two-arrows button twice after filling in the form, then tap **Connect** within a minute.
+The local page uses HTTP. Enter network details only on a trusted network.
+
+The page sends `wifi_change` over the current Wi-Fi. Each attempt needs a fresh double press. The Hatch tries
+the new settings in memory and saves them only after joining the requested network and receiving an IPv4 address.
+It restarts with the saved network after success or a 40-second timeout. The separate setup network still uses
+`wifi_setup` and `first_setup`. Home Assistant cannot submit replacement credentials through these requests.
+
 ### Timezone
 
 The schedules and the clock run on the Hatch's local time. The timezone is the first of these that is known

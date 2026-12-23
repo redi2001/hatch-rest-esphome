@@ -33,6 +33,26 @@ async function saveFirstSetup(ev) {
   S.setupDone = ssid;
   render();
 }
+async function changeNetwork(ev) {
+  if (ev.target.id !== "network-form") return;
+  ev.preventDefault();
+  if (S.networkBusy) return;
+  const form = ev.target, status = $("#network-status", form);
+  const ssid = form.elements.ssid.value, password = form.elements.password.value;
+  S.networkBusy = true;
+  status.textContent = "Connecting…";
+  try {
+    const r = await fetch("/api/do", { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ op: "wifi_change", ssid, password }) });
+    const j = await r.json();
+    if (!r.ok || !j.ok) { status.textContent = j.error || "Could not change networks."; return; }
+    form.reset();
+    S.networkTarget = ssid;
+    render();
+  } catch (e) {
+    status.textContent = "Connection lost. Check the Hatch's network before trying again.";
+  } finally { S.networkBusy = false; }
+}
 async function saveBrowserPassword(ev) {
   if (ev.target.id !== "browser-password-form") return;
   ev.preventDefault();

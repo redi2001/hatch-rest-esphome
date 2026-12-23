@@ -273,6 +273,8 @@ class Device {
   virtual bool has_wifi() { return true; }
   virtual std::vector<WifiSeen> wifi_seen() { return {}; }
   virtual void wifi_scan() {}
+  virtual bool wifi_change_ready() { return false; }
+  virtual bool change_wifi(const std::string &, const std::string &) { return false; }
   virtual std::string join_failed() { return ""; }
   // A page password someone chose is there; and taking it off again (only where the build lets the page go without).
   virtual bool has_browser_password() { return false; }

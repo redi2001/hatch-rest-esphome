@@ -142,6 +142,16 @@ await section('first look: an empty Hatch that does not know where it is', async
   ok((await state()).local_controls.child_lock.mode === 0 && /Lock automatically\s*Never/.test(await txt()), 'and "Never" takes it off again');
   await tap('.top [data-a="set"]'); ok(await p.locator('[data-a="set"]').count() >= 6 && (await txt('.top h1')).trim() === "Emma's Hatch", 'and the arrow goes back to the list');
   await tap('[data-a="set"][data-v="wifi"]');
+  await tap('[data-a="network-open"]');
+  await type('#network-form [name="ssid"]', 'Another network');
+  await type('#network-form [name="password"]', 'example-only');
+  await tap('#network-form [type="submit"]');
+  await p.locator('#network-status').filter({hasText: 'two-arrows'}).waitFor({timeout: 3000});
+  ok((await state()).wifi.ssid === 'home-wifi', 'changing networks requires a physical double press');
+  await tap('[data-a="network-cancel"]');
+  await tap('[data-a="network-open"]');
+  ok(await p.locator('#network-form [name="password"]').inputValue() === '', 'cancel clears the Wi-Fi password');
+  await tap('[data-a="network-cancel"]');
   await tap('[data-a="address"]'); ok((await log()).includes('address'), 'the address can be shown on the Hatch\'s clock');
   await p.screenshot({ path: OUT + `web-settings-${W}.png`, fullPage: false });
 

@@ -179,6 +179,7 @@ const Api::Op *Api::find_op_(const std::string &name) {
   static const Op OPS[] = {
       {"browser_password", EARLY | OWNER, &Api::op_browser_password_, nullptr},
       {"first_setup", EARLY | AP_ONLY, &Api::op_first_setup_, "Join the Hatch's own Wi-Fi to set it up"},
+      {"wifi_change", HOME_ONLY, &Api::op_wifi_change_, nullptr},
       {"wifi_scan", AP_ONLY, &Api::op_wifi_scan_, "Join the Hatch's own Wi-Fi to look for networks"},
       {"browser_password_clear", OWNER, &Api::op_browser_password_clear_, nullptr},
       {"wifi_setup", AP_ONLY, &Api::op_wifi_setup_, "Join the Hatch's own Wi-Fi to change its network"},

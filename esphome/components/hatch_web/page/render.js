@@ -47,6 +47,26 @@ function render() {
     put("#over", S.toast ? `<div class="toast" role="status">${esc(S.toast)}</div>` : "");
     return;
   }
+  if (S.networkForm) {
+    put(".top", `<span class="mark">${I.wifi}</span><h1>Change network</h1>`);
+    put(".scroll", S.networkTarget
+      ? `<section><h2>Trying ${esc(S.networkTarget)}</h2>
+          <p>The Hatch will restart. Join the new Wi-Fi, then open the Hatch's page.</p>
+          <a class="primary" href="http://${esc(hostName())}.local/">Open ${esc(hostName())}.local</a>
+          <p>If the connection fails, the Hatch returns to its previous network in about a minute.</p>
+          <button class="ghost" data-a="network-cancel">Done</button></section>`
+      : `<section><form id="network-form" method="post" autocomplete="off">
+          <label class="field">New Wi-Fi name<input name="ssid" type="text" required maxlength="32" autocapitalize="none" autocorrect="off" spellcheck="false"></label>
+          <label class="field">Wi-Fi password<input name="password" type="password" autocomplete="new-password" minlength="8" maxlength="63" placeholder="Leave blank for an open network"></label>
+          <p>Use a 2.4 GHz network. Press the two-arrows button underneath twice, then tap Connect within a minute.</p>
+          <p>The Hatch will restart. If it can't join, it will return to the current network.</p>
+          <p id="network-status" role="status" data-own></p>
+          <button class="primary" type="submit">Connect</button>
+          <button type="button" class="ghost" data-a="network-cancel">Cancel</button>
+        </form></section>`, "network");
+    put("#foot", ""); put("#over", "");
+    return;
+  }
   if (S.passwordSaved || S.passwordForm) {
     const first = false, pw = limits().password || {};
     put(".top", `<span class="mark">${I.moon}</span><h1>${first ? "Set browser password" : "Browser password"}</h1>`);

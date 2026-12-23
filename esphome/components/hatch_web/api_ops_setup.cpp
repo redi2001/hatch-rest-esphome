@@ -58,6 +58,17 @@ Reply Api::op_wifi_setup_(const Ask &ask) {
   if (const char *problem = access::wifi_problem(ssid, password)) return fail(problem);
   return dev_.set_wifi(ssid, password) ? ok() : fail("The Hatch is already switching networks", 409);
 }
+// Only the local page after a physical double press. The setup network keeps its separate button gate.
+Reply Api::op_wifi_change_(const Ask &ask) {
+  using namespace internal;
+  if (ask.where.home_assistant || !ask.where.has_wifi) return fail("Use the Hatch's page on your home Wi-Fi", 403);
+  const auto ssid = ask.doc["ssid"].as<JsonString>(), key = ask.doc["password"].as<JsonString>();
+  if (ssid.isNull() || key.isNull()) return fail("Enter your Wi-Fi name and password");
+  const std::string name(ssid.c_str(), ssid.size()), password(key.c_str(), key.size());
+  if (const char *problem = access::wifi_problem(name, password)) return fail(problem);
+  if (!dev_.wifi_change_ready()) return fail("Press the two-arrows button underneath twice, then tap Connect within a minute.", 403);
+  return dev_.change_wifi(name, password) ? ok() : fail("Wait for the Hatch to finish updating or reconnect to Wi-Fi.", 409);
+}
 Reply Api::op_label_(const Ask &ask) {
   using namespace internal;
   JsonDocument &doc = ask.doc;

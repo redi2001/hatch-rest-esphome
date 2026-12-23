@@ -74,7 +74,7 @@ def test_the_page_is_one_file_that_asks_nothing_of_the_internet():
     assert html.count("<script") == 1 and "/*DATA*/" not in html and '"catalog":{' in html
     # (The one link is to the Hatch itself, by its own name, on the "almost there" screen.)
     outside = [u for u in re.findall(r"""(?:src|href)\s*=\s*["']([^"']+)""", html)
-               if not u.startswith("#") and u not in ("http://${esc(S.setupName)}.local/", "${esc(u)}", "http://${s.wifi.ip}/")]   # the last: the Hatch's own address, in About
+               if not u.startswith("#") and u not in ("http://${esc(S.setupName)}.local/", "http://${esc(hostName())}.local/", "${esc(u)}", "http://${s.wifi.ip}/")]   # the last: the Hatch's own address, in About
     assert outside == [], outside
     assert not re.search(r"@import|url\(\s*['\"]?https?:", html)
     # the only requests it makes are to the Hatch itself
@@ -82,7 +82,7 @@ def test_the_page_is_one_file_that_asks_nothing_of_the_internet():
     # (An SVG's namespace, http://www.w3.org/2000/svg, is a name, not an address: nothing is fetched from it.)
     assert {u for u in re.findall(r"https?://[^\s\"'`)<>]*", html) if not u.startswith("http://www.w3.org/2000/svg")} <= {
         "https://images.hatchbaby.com/content/windDowns/",  # URI sent to the player for a streamed sound
-        "https://cdn.jsdelivr.net/gh/redi2001/hatch-rest-card@main/", "http://${esc(S.setupName", "http://${s.wifi.ip}/",
+        "https://cdn.jsdelivr.net/gh/redi2001/hatch-rest-card@main/", "http://${esc(S.setupName", "http://${esc(hostName(", "http://${s.wifi.ip}/",
         "http://${S.setupName}.local/"}   # (the same address of the Hatch itself, as text for the clipboard)
     assert html.count('const CDN = "https://cdn.jsdelivr.net/gh/redi2001/hatch-rest-card@main/"') == 1
     # (Only the catalogue is fetched from there, and its pictures are shown only once it has been reached.)
@@ -468,7 +468,7 @@ def test_the_hatchs_own_network_and_the_host_line_on_the_hatch():
     assert '"304 Not Modified"' in handler and "PAGE_GZ, PAGE_GZ_SIZE" in handler
     assert 'response->addHeader("ETag", PAGE_TAG);' in handler
     # One name for the place ESPHome keeps the network in.
-    assert "88491487" not in src and head.count("88491487UL") == 1 and src.count("(ESPHOME_WIFI_KEY, true)") == 2
+    assert "88491487" not in src and head.count("88491487UL") == 1 and src.count("(ESPHOME_WIFI_KEY, true)") == 3  # forget, read for travel, save after switching
     release = (ROOT / "esphome/hatch-release.yaml").read_text()
     assert "if (!hatch_web::access::update_address_ok(custom)) custom.clear();" in release
 

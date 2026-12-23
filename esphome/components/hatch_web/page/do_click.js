@@ -103,6 +103,8 @@ async function click(ev) {
   else if (a === "timehere") {
     if (await act("set_time", { epoch: Math.floor(Date.now() / 1000) })) say("Clock set from this phone");
   }
+  else if (a === "network-open") S.networkForm = true;
+  else if (a === "network-cancel" && !S.networkBusy) { S.networkForm = false; S.networkTarget = ""; }
   else if (a === "password-open") S.passwordForm = true;
   else if (a === "fw-auto") act("update_auto", { on: !S.s.update.auto });
   else if (a === "fw-early") act("update_early", { on: !S.s.update.early }, false, pathGuess("update.early", !S.s.update.early));

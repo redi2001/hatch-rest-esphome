@@ -27,10 +27,58 @@ static const char *const TAG = "hatch_web";
 // ESPHome's Wi-Fi is joining a network: it is asked again, five times in all.
 static scan::Scan setup_scan(5);
 static bool start_setup_scan();
-// The set-up's part of every pass of the main loop: a network given on the page is saved and joined by a restart,
-// the networks around are looked for, names asked on the Hatch's own Wi-Fi are answered, and a network on trial is
-// kept or given up.
+// A connected Hatch tries replacement credentials in RAM. Its normal boot record stays untouched until
+// the new network has actually assigned an address. A power cut or a failed attempt brings the old one back.
+bool HatchWeb::wifi_change_ready() {
+  return this->wifi_pressed_ != 0 && static_cast<uint32_t>(millis() - this->wifi_pressed_) < 60000u;
+}
+bool HatchWeb::change_wifi(const std::string &ssid, const std::string &password) {
+  auto *wifi = wifi::global_wifi_component;
+  if (!this->wifi_change_ready() || wifi == nullptr || !wifi->is_connected() || this->radio_taken_ ||
+      this->wifi_apply_at_ || this->wifi_try_at_ || this->wifi_timeout_ || this->join_pending_ ||
+      this->start_over_at_ || this->restart_at_ || this->update_on_trial_ || this->update_now().state == 3) return false;
+  this->wifi_pressed_ = 0;
+  this->pending_ssid_ = ssid;
+  this->pending_password_ = password;
+  this->wifi_try_at_ = (millis() + 1000u) | 1u;  // let the page receive the reply
+  return true;
+}
+void HatchWeb::change_wifi_loop_() {
+  auto *wifi = wifi::global_wifi_component;
+  const uint32_t now = millis();
+  if (this->wifi_pressed_ && (!wifi || !wifi->is_connected() || !this->wifi_change_ready())) this->wifi_pressed_ = 0;
+  if (this->wifi_try_at_ && static_cast<int32_t>(now - this->wifi_try_at_) >= 0) {
+    this->wifi_try_at_ = 0;
+    this->wifi_timeout_ = (now + 40000u) | 1u;
+    wifi::WiFiAP candidate;
+    candidate.set_ssid(this->pending_ssid_);
+    candidate.set_password(this->pending_password_);
+    wifi->disable();
+    wifi->set_sta(candidate);
+    wifi->enable();
+    return;
+  }
+  if (!this->wifi_timeout_) return;
+  const auto net = wifi->is_connected() ? this->net() : NetNow{};
+  if (net.ssid == this->pending_ssid_ && !net.ip.empty() && net.ip != "0.0.0.0") {
+    // enable() with a station already configured selects a different ESPHome preference key. Save under
+    // the shared release's normal key, just as stock_carry does. Restart to resume normal network handling.
+    wifi::SavedWifiSettings saved{};
+    this->pending_ssid_.copy(saved.ssid, sizeof(saved.ssid) - 1);
+    this->pending_password_.copy(saved.password, sizeof(saved.password) - 1);
+    auto store = global_preferences->make_preference<wifi::SavedWifiSettings>(ESPHOME_WIFI_KEY, true);
+    if (!store.save(&saved) || !global_preferences->sync()) ESP_LOGW(TAG, "Could not keep the new Wi-Fi");
+  } else if (static_cast<int32_t>(now - this->wifi_timeout_) < 0) {
+    return;
+  }
+  this->wifi_timeout_ = 0;
+  this->pending_ssid_.clear();
+  std::fill(this->pending_password_.begin(), this->pending_password_.end(), 0);
+  this->pending_password_.clear();
+  this->restart();
+}
 void HatchWeb::setup_loop_() {
+  if (this->wifi_pressed_ || this->wifi_try_at_ || this->wifi_timeout_) this->change_wifi_loop_();
   if (this->wifi_apply_at_ != 0 && static_cast<int32_t>(millis() - this->wifi_apply_at_) >= 0) {
     this->wifi_apply_at_ = 0;
     wifi::global_wifi_component->save_wifi_sta(this->pending_ssid_, this->pending_password_);
@@ -244,6 +292,7 @@ void HatchWeb::open_setup() {
 #ifdef USE_HATCH_WEB_SETUP
   if (this->off_ || this->is_failed()) return;
   auto *wifi = wifi::global_wifi_component;
+  if (wifi != nullptr && wifi->is_connected()) this->wifi_pressed_ = millis();
   if (wifi != nullptr && !wifi->is_connected()) {
     const auto ip = wifi->wifi_soft_ap_ip();
     if (ip.is_set()) {
@@ -293,7 +342,7 @@ void HatchWeb::carry_stock_zone_() {
 #endif
 bool HatchWeb::set_wifi(const std::string &ssid, const std::string &password) {
 #ifdef USE_HATCH_WEB_SETUP
-  if (this->wifi_apply_at_ != 0 || wifi::global_wifi_component == nullptr) return false;
+  if (this->wifi_apply_at_ || this->wifi_try_at_ || this->wifi_timeout_ || this->restart_at_ || wifi::global_wifi_component == nullptr) return false;
   this->pending_ssid_ = ssid;
   this->pending_password_ = password;
   // Let the phone receive its successful reply before the Wi-Fi interface changes.

@@ -1,6 +1,7 @@
 document.addEventListener("click", click);
 document.addEventListener("submit", saveBrowserPassword);
 document.addEventListener("submit", saveFirstSetup);
+document.addEventListener("submit", changeNetwork);
 document.addEventListener("input", input);
 document.addEventListener("change", (ev) => change(ev, false));
 document.addEventListener("pointerdown", (ev) => { down = true; downAt = Date.now(); dragging = !!(ev.target.matches && ev.target.matches("input[type=range]")); }, true);
