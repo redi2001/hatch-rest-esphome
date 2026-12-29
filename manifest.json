@@ -1,0 +1,17 @@
+{
+ "name": "Hatch Rest and Rest+ (ESPHome)",
+ "version": "2026.12.74",
+ "builds": [
+  {
+   "chipFamily": "ESP32",
+   "ota": {
+    "md5": "253ac01b142dc4bce6d8381d28528ea7",
+    "path": "hatch-rest-2026.12.74.ota.bin",
+    "summary": "Change Wi-Fi from Settings on the Hatch page. If the new network is unavailable, the Hatch returns to the previous one.",
+    "release_url": "https://github.com/redi2001/hatch-rest-esphome/releases/tag/2026.12.74"
+   }
+  }
+ ],
+ "signed": "aGF0Y2gtdXBkYXRlIDEKdmVyc2lvbj0yMDI2LjEyLjc0CnBhdGg9aGF0Y2gtcmVzdC0yMDI2LjEyLjc0Lm90YS5iaW4KbWQ1PTI1M2FjMDFiMTQyZGM0YmNlNmQ4MzgxZDI4NTI4ZWE3CnNoYTI1Nj0zOTQwN2JiOWNhYTE3OThhMTlmN2QyZTA1ZjBhYjhlZWQyZjNjMjNjNDVlZmFkMDkxNzhmOGQxMjllMTUxNjgyCnNpemU9MjQ4MjcwNApjaGFubmVsPXN0YWJsZQo=",
+ "signature": "BYs7Bb9BlsyfKQTZu9vvL5OlIHUYW/91Nk/cUOa4SxYYtvSk0/K18y6k+aTo3Cu7lWIwll4ls2S4ahrll0WBvg=="
+}

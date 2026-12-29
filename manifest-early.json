@@ -1,0 +1,17 @@
+{
+ "name": "Hatch Rest and Rest+ (ESPHome)",
+ "version": "2026.12.75",
+ "builds": [
+  {
+   "chipFamily": "ESP32",
+   "ota": {
+    "md5": "c11f7b5a9340b113a2478ba3d7ff746e",
+    "path": "hatch-rest-2026.12.75.ota.bin",
+    "summary": "Resume a manually started looping favorite after a power outage. The Hatch page now follows your device\u2019s light or dark appearance.",
+    "release_url": "https://github.com/redi2001/hatch-rest-esphome/blob/home/docs/your-hatch.md#using-it"
+   }
+  }
+ ],
+ "signed": "aGF0Y2gtdXBkYXRlIDEKdmVyc2lvbj0yMDI2LjEyLjc1CnBhdGg9aGF0Y2gtcmVzdC0yMDI2LjEyLjc1Lm90YS5iaW4KbWQ1PWMxMWY3YjVhOTM0MGIxMTNhMjQ3OGJhM2Q3ZmY3NDZlCnNoYTI1Nj00MzdhZWVmZWJmZjQxOTdlNDNiMDdkYzg5MjMyZTkwNGI4NDhkMGVkZWZmZThlNGYwOTdkNzY4YWQ3NmY0NGVmCnNpemU9MjQ4NDE0NApjaGFubmVsPWVhcmx5Cg==",
+ "signature": "9BjwAoQRqzjQB5N7oqngLvZm2iBMXWaKxJkswpqB4AIVbAzUWouXQfteM/7+qX4jD+9cW+VdAPbekplNpKNykA=="
+}
