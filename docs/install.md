@@ -75,7 +75,7 @@ The installer's page takes you through the rest, one step at a time:
 |---|---|---|---|
 | Rest+ | 7.1.645, 7.1.649, 7.1.650 | WSUP | installs |
 | Rest+ | 7.1.503 | state.rF | installs |
-| Rest | 7.1.650 | WSUP | installs |
+| Rest | 7.1.650, 7.1.651 | WSUP | installs |
 | either | 7.1.345 | | refused: update it in Hatch's app first |
 
 Another version? [Report how it went](https://github.com/redi2001/hatch-rest-esphome/issues/new/choose).
@@ -94,5 +94,12 @@ the list of models that can be installed this way gets made.
 | still no download | block the Hatch from the internet except `time.hatchbaby.com` (TCP 80) for the install (the page shows its Wi-Fi address under Advanced), or on Windows use the PC's Mobile Hotspot ([`flasher/windows`](../flasher/windows/README.md); start the installer with `flash-hatch.cmd 192.168.137.1`). A Hatch that reaches Hatch's cloud can ignore the request. Take the rule out afterwards |
 | no firmware on the first step | the installer could not reach GitHub: check the internet connection and start it again |
 | an empty Wi-Fi list | move the Hatch closer and scan again |
+
+### Home Assistant finds the Hatch but the Night Light is missing
+
+Check the ESPHome device's entities and the Home Assistant logs. If only one entity of each type appears
+and the log says the device does not generate unique IDs, try updating Home Assistant.
+[One installer report](https://github.com/redi2001/hatch-rest-esphome/issues/14) found that moving from
+Home Assistant 2025.12 to 2026.12 brought the missing entities back.
 
 Installer reference: [flasher/README.md](../flasher/README.md).

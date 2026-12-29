@@ -43,6 +43,8 @@ in place. If the original network is already gone, join the Hatch’s own Wi-Fi 
 
 ## Using it
 
+The Hatch page follows the light or dark appearance of your phone or computer. The card follows Home Assistant.
+
 - Tap the top to step through the saved lights and sounds; hold it to turn off.
 - The buttons do volume, brightness and the night light.
 - Everything else is on the page: colors, sounds, the touch ring, schedules, child lock, clock.
@@ -98,8 +100,14 @@ in place. If the original network is already gone, join the Hatch’s own Wi-Fi 
 
   [![Add the Hatch to Home Assistant](https://my.home-assistant.io/badges/config_flow_start.svg)](https://my.home-assistant.io/redirect/config_flow_start/?domain=esphome)
 
-Schedules live on the Hatch and run without your phone, the internet or Home Assistant. After a restart or a power
-cut the Hatch goes back to what was on, and it ends at its own time.
+Schedules live on the Hatch and run without your phone, the internet or Home Assistant.
+After a power cut, a schedule that can resume uses the clock to work out how much time is left.
+
+Starting with 2026.12.75, a favorite you start by hand can also return after a power cut. It must loop a
+sound from the Hatch's memory card without a timer or extra steps. Give it a few seconds to save changes.
+The light and sound return together, with the track starting from the beginning. Stop playback to clear
+the saved favorite. Streams, previews and timed favorites stay off. After recovery the Hatch waits for a
+minute of stable playback before saving again, so a failing power supply cannot keep restarting the sound.
 
 ## Music Assistant
 

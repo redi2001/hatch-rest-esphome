@@ -74,6 +74,10 @@ each on Windows, a Mac and Linux, and attaches them; it waits until the publishe
 version, so the firmware inside is that release's. Run by hand with a tag, it attaches them to that release. By
 hand on any computer: `python scripts/build_installer.py --out dist [--image <file>]`.
 
+The installer and SD card checks use an Intel Mac first by default. If GitHub cancels the Mac job
+while the workflow is still active, the same steps run once on the other Mac architecture. A failed
+test still blocks attachment. Cancelling the workflow stops the retry.
+
 In a checkout of the `firmware` branch, with the private key at hand:
 
 1. **Early:** `python scripts/sign_manifest.py --image <firmware.ota.bin> --version <YYYY.MM.DD> --channel early

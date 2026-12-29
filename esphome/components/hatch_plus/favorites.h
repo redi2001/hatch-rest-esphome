@@ -298,6 +298,7 @@ inline bool valid_night_light(const NightLightStore &s) {
 // power cut), so that after a crash, an update or the Restart button the Hatch goes back to it. The original
 // firmware does the same for a routine that was playing. Plain data, no initial values: the memory it lives in must
 // not be written when the program starts.
+constexpr uint32_t POWER_FAVORITE_KEY = 0x48504643;  // HPFC, one checked ResumeRecord
 constexpr uint32_t RESUME_MAGIC = 0x48505231;  // HPR1
 struct ResumeRecord {
   uint32_t magic;       // RESUME_MAGIC when there is something to go back to

@@ -1,3 +1,13 @@
+// Theme changes leave the current editor, scroll position and audio preview intact.
+if (window.matchMedia) {
+  const day = window.matchMedia("(prefers-color-scheme: light)");
+  const updateColors = () => {
+    document.documentElement.classList.toggle("hatch-day", day.matches);
+    document.querySelector('meta[name="theme-color"]').content = day.matches ? "#f1f4fa" : "#0a1429";
+  };
+  updateColors();
+  day.addEventListener?.("change", updateColors);
+}
 document.addEventListener("click", click);
 document.addEventListener("submit", saveBrowserPassword);
 document.addEventListener("submit", saveFirstSetup);

@@ -141,7 +141,7 @@ class HatchPlus : public Component, private Actuator, private RoutineHost, priva
   bool can_light_effect(uint8_t effect) const { return effect == EFFECT_NONE || (night_light_ != nullptr ? effect < LIGHT_EFFECT_COUNT : effect == EFFECT_RAINBOW && rainbow_ != nullptr); }
   // Starts it (the light must have its colour first), or ends whatever plays with EFFECT_NONE.
   void set_light_effect(uint8_t effect);
-  // Optional. After a restart that was not a power cut, go back to the light and the card sound that were on (see
+  // Optional. Track the light and card sound for restart recovery, including eligible loops after power loss (see
   // ResumeRecord). `uri` says what is playing now ("" when nothing that can be started again).
   void set_resume_uri(std::function<std::string()> &&uri) { resume_uri_ = std::move(uri); }
   // Where the note is kept. On the device this is set in setup(); a test gives its own.
@@ -393,7 +393,10 @@ class HatchPlus : public Component, private Actuator, private RoutineHost, priva
   bool line_over_sound() const { return interlude_.on(); }
   // Everything off after so many minutes, as at the end of a schedule's length (0: not any more). A tap on the
   // top, another favourite or a stop cancels it.
-  void off_after(uint32_t minutes) { scheduler_.off_after(minutes); }
+  void off_after(uint32_t minutes) {
+    if (minutes != 0) clear_power_favorite_();
+    scheduler_.off_after(minutes);
+  }
   uint32_t off_in_ms() const { return scheduler_.off_in_ms(); }
   // The Scheduler, to read (what is on, what is winding down).
   const Scheduler &scheduler() const { return scheduler_; }
@@ -494,6 +497,15 @@ class HatchPlus : public Component, private Actuator, private RoutineHost, priva
   // Going back to what was on after a restart.
   void resume_loop_();
   void note_resume_();
+  // A manual, untimed loop can survive losing power. Only the last settled snapshot lives in flash.
+  ESPPreferenceObject power_favorite_preference_;
+  int power_slot_{-1};
+  bool power_saved_{false};
+  uint32_t power_check_{0}, power_candidate_{0}, power_changed_at_{0};
+  bool power_matches_(const ResumeRecord &r) const;
+  void load_power_favorite_();
+  bool clear_power_favorite_();
+  void note_power_favorite_(const ResumeRecord &r);
   void apply_resume_(const ResumeRecord &record);
   void note_routine_(const ResumeRecord &record);
   void restore_routine_(const ResumeRecord &record);

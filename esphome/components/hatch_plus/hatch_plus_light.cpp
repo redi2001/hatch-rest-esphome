@@ -117,6 +117,7 @@ std::string HatchPlus::night_light_text() const {
   return text;
 }
 void HatchPlus::stop() {
+  clear_power_favorite_();
   touched_ = true;
   if (routine_on_() || scheduler_.end_set()) note_(who_now_(), "Turned off");
   light_sound_.end_slow_sound();

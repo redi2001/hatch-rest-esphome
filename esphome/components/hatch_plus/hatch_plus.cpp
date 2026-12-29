@@ -182,6 +182,7 @@ void HatchPlus::setup() {
 #endif
   // Restoring the selection never starts audio or changes the light.
   stores_.load(night_default_);
+  if (resume_ != nullptr) load_power_favorite_();
   switch (stores_.book_from()) {
     case BookFrom::OLDER_BUILD: ESP_LOGI(TAG, "Schedules stored by another build are taken over"); break;
     case BookFrom::EARLIER_BOOK:

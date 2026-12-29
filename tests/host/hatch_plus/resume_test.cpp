@@ -18,7 +18,7 @@ struct Rig {
   hatch_display::HatchDisplay display;
   HatchPlus controller;
   int rainbow_ons{0}, light_calls_at_rainbow{-1};
-  explicit Rig(bool with_resume = true) {
+  explicit Rig(bool with_resume = true, bool cold = false) {
     controller.set_light(&light); controller.set_media_player(&player);
     controller.set_stock_sound(&stock); controller.set_loop_switch(&repeat);
     controller.set_clock_switch(&show_clock); controller.set_clock_light(&clock);
@@ -34,6 +34,7 @@ struct Rig {
     controller.add_button("touch", "next", "stop");
     controller.add_button("brightness_up", "brightness_up", "none");
     controller.add_button("brightness_down", "brightness_down", "none");
+    controller.set_power_lost(cold);
     controller.setup();
   }
   void run(uint32_t ms) { for (uint32_t t = 0; t < ms; t += 20) { clock_ms += 20; if (!player.queue.empty()) { player.tick(); if (player.stopping) player.finish_stop(); } controller.loop(); } }
@@ -308,6 +309,80 @@ int main() {
     std::memset(&note, 0, sizeof(note)); clock_ms += 20000;
     bedtime();
     { Rig plain(false); assert(carried().magic == 0); }
+  }
+  // A genuine power cut loses all retained bytes and has no orderly shutdown hook.
+  auto power_cut = [] {
+    note = ResumeRecord{};
+    orderly = false;
+    preferences.pending.clear();
+    clock_ms = 100;
+  };
+  auto saved = [] {
+    ResumeRecord r{};
+    return preferences.make_preference<ResumeRecord>(POWER_FAVORITE_KEY).load(&r) && valid_resume(r);
+  };
+  auto loop = [&](Rig &r) {
+    r.run(7000);
+    r.light.remote_values = {true, 1, 0, 0, 0, 0.15f, 1};
+    r.player.volume = 0.30f;
+    assert(r.controller.configure_favorite(0, ocean, true) && r.controller.capture(0));
+    assert(r.controller.play(0));
+    r.run(8500);
+    assert(saved());
+  };
+  preferences = Preferences{};
+  power_cut();
+  {
+    Rig r(true, true);
+    loop(r);
+    const int writes = preferences.writes;
+    r.run(120000);
+    assert(preferences.writes == writes);
+    for (int i = 0; i < 10; ++i) { r.player.volume = 0.3f + i * 0.01f; r.run(1100); }
+    assert(preferences.writes == writes);
+    r.run(4500);
+    assert(preferences.writes == writes + 1);
+  }
+  const auto armed = preferences;
+  power_cut();
+  {
+    Rig r(true, true);
+    assert(!saved());
+    r.run(5000); assert(!r.player.playing);
+    r.run(4000);
+    assert(r.player.playing && r.player.uri == ocean && r.player.repeat && near(r.player.volume, 0.39f));
+    assert(r.light.remote_values.on && near(r.light.remote_values.brightness, 0.15f));
+    assert(!saved());
+    r.run(65000);
+    assert(saved());
+    r.controller.stop();
+    assert(!saved());
+  }
+  power_cut();
+  { Rig r(true, true); r.run(9500); assert(!r.player.playing); }
+  // A second cut during startup cannot produce a restart loop.
+  preferences = armed; power_cut();
+  { Rig r(true, true); r.run(9000); assert(r.player.playing); }
+  power_cut();
+  { Rig r(true, true); r.run(9500); assert(!r.player.playing); }
+  preferences = armed; power_cut();
+  { Rig r(true, true); r.controller.stop(); r.run(9000); assert(!r.player.playing && !saved()); }
+  preferences = armed; power_cut();
+  preferences.disk[POWER_FAVORITE_KEY].back() ^= 1;
+  { Rig r(true, true); r.run(9000); assert(!r.player.playing); }
+  preferences = armed; power_cut();
+  preferences.fail_key = POWER_FAVORITE_KEY;
+  { Rig r(true, true); r.run(9000); assert(!r.player.playing); }
+  preferences = Preferences{}; power_cut();
+  {
+    Rig r(true, true);
+    loop(r);
+    r.controller.stop_sound(); assert(!saved());
+    r.run(5000);
+    assert(r.controller.set_favorite_timer(0, 10) && r.controller.play(0));
+    r.run(9000); assert(!saved());
+    assert(r.controller.play_sound(ocean, 0.3f, true));
+    r.run(9000); assert(!saved());
   }
   // What counts as a sound that can be started again.
   assert(resumable_uri(ocean) && !resumable_uri("") && !resumable_uri("hatch-library:///") && !resumable_uri("http://a/b.mp3") && !resumable_uri("sendspin://current"));

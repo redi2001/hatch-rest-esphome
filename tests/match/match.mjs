@@ -32,7 +32,7 @@ const EXC = JSON.parse(fs.readFileSync(HERE + '/exceptions.json', 'utf8'));
 const env = (k) => { if (!process.env[k]) { console.log(`${k} is not set`); process.exit(2); } return process.env[k]; };
 fs.mkdirSync(OUT, { recursive: true });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const VIEW = { viewport: { width: 402, height: 874 }, deviceScaleFactor: 1, colorScheme: 'dark', timezoneId: 'America/Chicago' };
+const VIEW = { viewport: { width: 402, height: 874 }, deviceScaleFactor: 1, colorScheme: process.env.MATCH_LIGHT === '1' ? 'light' : 'dark', timezoneId: 'America/Chicago' };
 
 /* ---------- what is on a screen (runs inside each side's document) ---------- */
 const SNAP = (root, sel) => {
@@ -142,6 +142,20 @@ if (mode === 'sim') {
   await cp.waitForFunction(() => !!customElements.get('hatch-app'), null, { timeout: 20000 });
   await cp.addScriptTag({ content: fs.readFileSync(HERE + '/card_host.js', 'utf8') });
   await cp.evaluate(([f, s, a]) => window.matchHost(f, s, a), [JSON.parse(fs.readFileSync(HERE + '/entities.json', 'utf8')), stock, actions]); if (!actions) await sleep(2500);
+  if (!actions) {
+    // Run the same walk with MATCH_LIGHT=1 for daylight. Home Assistant can override the browser.
+    const day = VIEW.colorScheme === 'light';
+    const check = async (page, light) => page.waitForFunction(light => {
+      const root = window.__el || document.documentElement;
+      return getComputedStyle(root).getPropertyValue('--bg').trim() === (light ? '#f1f4fa' : '#0a1429');
+    }, light, { timeout: 3000 });
+    await check(pp, day);
+    await check(cp, day);
+    await cp.evaluate(darkMode => { window.__el.hass = { ...window.H.hass(), themes: { darkMode } }; }, day);
+    await check(cp, !day);
+    await cp.evaluate(() => { window.__el.hass = window.H.hass(); });
+    await check(cp, day);
+  }
   cardCalls = () => cp.evaluate(() => window.H.calls);
 } else {
   const [from, to] = env('MATCH_HOURS').split('-').map(Number), hour = Number(new Intl.DateTimeFormat('en-US', { timeZone: env('MATCH_TZ'), hour: 'numeric', hour12: false }).format(new Date()));

@@ -43,7 +43,7 @@ const run = code => vm.runInContext(code, context);
 // The server's own description of each reading (stock_protocol.describe).
 const readings = JSON.parse(execFileSync(process.env.PYTHON || 'python3', ['-c', `
 import json; from stock_protocol import describe
-cases = [("RIOT Plus","7.1.345"),("RIOT Plus","7.1.503"),("RIOT Plus","7.1.650"),("RIOT","7.1.650"),("RIOT Plus","7.1.660"),("Other","7.1.650")]
+cases = [("RIOT Plus","7.1.345"),("RIOT Plus","7.1.503"),("RIOT Plus","7.1.650"),("RIOT","7.1.650"),("RIOT","7.1.651"),("RIOT Plus","7.1.651"),("RIOT Plus","7.1.660"),("Other","7.1.650")]
 print(json.dumps({m+" "+f: {"model":m,"firmware":f,"hardware":"8.0.2",**describe(m,f)} for m,f in cases}))`], {cwd: __dirname}));
 
 function serverState(extra) {
@@ -65,6 +65,8 @@ const title = node => node.children[0]?.textContent;
     'RIOT Plus 7.1.503': [/^Ready to install \(route state\.rF\)$/, false],
     'RIOT Plus 7.1.650': [/^Ready to install \(route WSUP\)$/, false],
     'RIOT 7.1.650': [/^Ready to install \(route WSUP\)$/, false],
+    'RIOT 7.1.651': [/^Ready to install \(route WSUP\)$/, false],
+    'RIOT Plus 7.1.651': [/^Unknown version: you can try \(route WSUP\)$/, false],
     'RIOT Plus 7.1.660': [/^Unknown version: you can try \(route WSUP\)$/, false],
     'Other 7.1.650': [/^Not a Rest or Rest\+ \(2nd gen\)$/, true],
   };

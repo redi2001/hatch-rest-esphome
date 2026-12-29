@@ -58,6 +58,7 @@ bool HatchPlus::start_favorite_(int index, bool noted) {
   if (preset) return false;
 #endif
   step_run_scheduled_ = applying_schedule_;
+  clear_power_favorite_();
   begin_favorite_(index);
   if (!preset && load_routine(f, runner_.plan_buffer())) {
     select_(index);
@@ -66,6 +67,8 @@ bool HatchPlus::start_favorite_(int index, bool noted) {
     return true;
   }
   show_favorite_(f, index);
+  if (!applying_schedule_ && !preset && f.repeat && !f.timer_code && card_uri(f.uri))
+    power_slot_ = index;
   // A favourite without a plan is its only step, which ends after its own length where it has one (as the web page
   // shows it); under a schedule the schedule's length applies.
   if (!preset) {

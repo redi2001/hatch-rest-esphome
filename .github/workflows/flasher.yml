@@ -24,9 +24,8 @@ jobs:
         os:
           - ubuntu-24.04
           - windows-2022
-          - ${{ inputs.apple_silicon && 'macos-15' || 'macos-15-intel' }}
     runs-on: ${{ matrix.os }}
-    steps:
+    steps: &offline_steps
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
@@ -39,3 +38,12 @@ jobs:
       - run: node flasher/test_dashboard.cjs
         env:
           PYTHON: python
+
+  mac:
+    runs-on: ${{ inputs.apple_silicon && 'macos-15' || 'macos-15-intel' }}
+    steps: *offline_steps
+  mac_backup:
+    needs: mac
+    if: ${{ !cancelled() && needs.mac.result == 'cancelled' }}
+    runs-on: ${{ inputs.apple_silicon && 'macos-15-intel' || 'macos-15' }}
+    steps: *offline_steps

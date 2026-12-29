@@ -153,6 +153,71 @@ void HatchPlus::carry_in_() {
   // going back to this did not cause it, so it is not one of the two tries (see resume_tries_).
   resume_asked_ = true;
 }
+// A cold start cannot trust the retained memory. A saved loop is eligible only while the same
+// favorite still exists. The ordinary restart and schedule records have their own recovery paths.
+bool HatchPlus::power_matches_(const ResumeRecord &r) const {
+  if (!r.playing || !r.repeat || r.volume <= 0 || r.off_in_ms || !valid_index(r.slot) ||
+      store_.selected != r.slot) return false;
+  const auto &f = store_.favorites[r.slot];
+  return f.used && !f.snapshot && !f.timer_code && f.repeat && routine_reference(f) < 0 &&
+         card_uri(f.uri) && std::strcmp(f.uri, r.uri) == 0;
+}
+
+bool HatchPlus::clear_power_favorite_() {
+  power_slot_ = -1;
+  power_candidate_ = 0;
+  if (!power_saved_) return true;
+  ResumeRecord empty{};
+  if (!power_favorite_preference_.save(&empty) || !global_preferences->sync()) {
+    ESP_LOGW(TAG, "Could not clear the saved favorite");
+    return false;
+  }
+  power_saved_ = false;
+  return true;
+}
+
+void HatchPlus::load_power_favorite_() {
+  power_favorite_preference_ = global_preferences->make_preference<ResumeRecord>(POWER_FAVORITE_KEY);
+  auto saved = std::make_unique<ResumeRecord>();
+  if (!power_favorite_preference_.load(saved.get()) || !valid_resume(*saved)) return;
+  // Consume it before playback. An unstable supply cannot keep replaying the same loop at every start.
+  power_saved_ = true;
+  if (!clear_power_favorite_() || !power_matches_(*saved) || saved->attempts != 0) return;
+  if (power_lost_) *resume_ = *saved;
+  // A warm restart must still use the newer retained snapshot, including a stop or mute.
+  if (valid_resume(*resume_) && power_matches_(*resume_) && resume_->slot == saved->slot)
+    power_slot_ = saved->slot;
+}
+
+void HatchPlus::note_power_favorite_(const ResumeRecord &r) {
+  if (power_slot_ < 0 || power_slot_ != r.slot || !power_matches_(r) || scheduler_.snoozed() ||
+      scheduler_.end_set() || runner_.slot() >= 0) {
+    if (power_saved_) clear_power_favorite_();
+    power_candidate_ = 0;
+    return;
+  }
+  // A recovered loop earns another cold start only after a minute of stable playback.
+  if (r.attempts || !light_sound_.fade_idle() || (power_saved_ && r.check == power_check_)) {
+    power_candidate_ = 0;
+    return;
+  }
+  const uint32_t now = millis();
+  if (power_candidate_ != r.check) {
+    power_candidate_ = r.check;
+    power_changed_at_ = now;
+    return;
+  }
+  // Coalesce slider movements. No writes for elapsed time or playback position.
+  if (now - power_changed_at_ < 3000) return;
+  power_changed_at_ = now;
+  if (power_favorite_preference_.save(&r) && global_preferences->sync()) {
+    power_check_ = r.check;
+    power_saved_ = true;
+  } else {
+    ESP_LOGW(TAG, "Could not save the playing favorite");
+  }
+}
+
 void HatchPlus::on_shutdown() {
   keep_clock_(true);
   write_cut_note_();  // one that still waited for a fade to end
@@ -210,6 +275,7 @@ void HatchPlus::note_resume_() {
     else note_time_->magic = 0;
   }
   note_routine_(r);
+  note_power_favorite_(r);
   scheduler_.note_schedule(r);
   // A schedule's start is whole once this note tells all of it: its sound by name (while the volume still comes up
   // the sound is on already), or that it has none. A web sound is never in the note: its start stays open until the

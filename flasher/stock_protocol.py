@@ -20,7 +20,7 @@ MAX_IMAGE_BYTES = SLOT_BYTES - 0x10000
 # over Bluetooth: "RIOT Plus" is a Rest+, "RIOT" a Rest. Anything else is a manual choice.
 UPDATE_PROTOCOLS = {
     "RIOT Plus": {"7.1.503": "state_rf", "7.1.645": "wsup", "7.1.649": "wsup", "7.1.650": "wsup"},
-    "RIOT": {"7.1.650": "wsup"},
+    "RIOT": {"7.1.650": "wsup", "7.1.651": "wsup"},
 }
 # The first stock version an install has completed on.
 OLDEST_INSTALLABLE = (7, 1, 503)

@@ -21,6 +21,7 @@ bool HatchPlus::play_sound(const std::string &uri, float volume, bool repeat) {
   light_sound_.end_slow_sound();
   touched_ = true;
   started_by_hand_ = true;
+  clear_power_favorite_();
   const auto command = repeat ? media_player::MEDIA_PLAYER_COMMAND_REPEAT_ONE : media_player::MEDIA_PLAYER_COMMAND_REPEAT_OFF;
   // A slider may ask for the same sound again before the volume reaches its last target.
   if (resume_uri_ && light_sound_.may_glide(/*retarget=*/true) && resume_uri_() == uri &&
@@ -34,6 +35,7 @@ bool HatchPlus::play_sound(const std::string &uri, float volume, bool repeat) {
 // A schedule's run that was on is told as stopped; its light stays and still goes off at the schedule's end. An
 // alarm that is snoozed has no sound to stop, and stays snoozed (turning everything off is what ends it).
 void HatchPlus::stop_sound() {
+  clear_power_favorite_();
   cancel_routine_();
   scheduler_.end_active();
   touched_ = true;

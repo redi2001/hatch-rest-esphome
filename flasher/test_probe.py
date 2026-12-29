@@ -25,7 +25,8 @@ class ProbeTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_route_follows_model_and_version_for_every_completed_install(self):
         proven = [("RIOT Plus", "7.1.503", "state_rf"), ("RIOT Plus", "7.1.645", "wsup"),
-                  ("RIOT Plus", "7.1.649", "wsup"), ("RIOT Plus", "7.1.650", "wsup"), ("RIOT", "7.1.650", "wsup")]
+                  ("RIOT Plus", "7.1.649", "wsup"), ("RIOT Plus", "7.1.650", "wsup"), ("RIOT", "7.1.650", "wsup"),
+                  ("RIOT", "7.1.651", "wsup")]
         for model, firmware, protocol in proven:
             with self.subTest(model=model, firmware=firmware):
                 info = await read_device_info(self.client(firmware, model), "second")
@@ -60,7 +61,8 @@ class VerdictTests(unittest.TestCase):
         from stock_protocol import describe
         for model, firmware, verdict, suggested in [
                 ("RIOT Plus", "7.1.650", "ready", "wsup"), ("RIOT Plus", "7.1.503", "ready", "state_rf"),
-                ("RIOT", "7.1.650", "ready", "wsup"), ("RIOT Plus", "7.1.345", "too_old", None),
+                ("RIOT", "7.1.650", "ready", "wsup"), ("RIOT", "7.1.651", "ready", "wsup"),
+                ("RIOT Plus", "7.1.345", "too_old", None),
                 ("RIOT", "7.1.345", "too_old", None), ("RIOT Plus", "7.1.651", "untested", "wsup"),
                 ("RIOT Plus", "7.1.600", "untested", "state_rf"), ("RIOT", "7.1.503", "untested", "state_rf"),
                 ("RIOT Plus", "X.711.649-dirty", "untested", "wsup"), ("Other", "7.1.650", "unknown_model", None)]:
