@@ -15,6 +15,14 @@ def powershell_code(name):
 
 
 class Launchers(unittest.TestCase):
+    def test_the_release_launcher_tests_a_dash_only_once_the_argument_is_known_set(self):
+        # "%FIRST:~0,1%" is expanded while the line is read: combined with "if defined FIRST" it
+        # mangles the line when the launcher is started with no argument (a double-click) and cmd
+        # stops with "The syntax of the command is incorrect" before the server runs.
+        text = (HERE.parent / "flash-hatch.cmd").read_text(encoding="utf-8")
+        self.assertNotRegex(text, r"if defined \w+ if not \"%\w+:~")
+        self.assertRegex(text, r"if not defined FIRST goto :?\w+")
+
     def test_the_release_launcher_sends_no_wifi(self):
         # The release image has no Improv: asking for it only adds a four-minute wait that ends in "not offered".
         self.assertNotIn("--wifi-secrets", (HERE.parent / "flash-hatch.cmd").read_text())

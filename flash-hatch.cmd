@@ -40,7 +40,13 @@ rem another address of this PC (the Mobile Hotspot's, say) give it here: flash-h
 rem Anything that starts with a dash goes to the installer as it is.
 set "FIRST=%~1"
 set "ARGS=%*"
-if defined FIRST if not "%FIRST:~0,1%"=="-" set "ARGS=--advertise %*"
+rem A substring of a variable is worked out while the line is read, not when it runs: with FIRST unset
+rem (a plain double-click, no address given) "%FIRST:~0,1%" eats across the line and cmd answers
+rem "The syntax of the command is incorrect". Reach the substring test only once FIRST is known set.
+if not defined FIRST goto :have-args
+if "%FIRST:~0,1%"=="-" goto :have-args
+set "ARGS=--advertise %*"
+:have-args
 echo Closing this window stops the installer.
 echo.
 "%PY%" -u "%HERE%flasher\server.py" %ARGS%
