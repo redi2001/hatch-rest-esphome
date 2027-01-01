@@ -6,8 +6,7 @@ script or an automation of your own. It applies to the release image and to any 
 
 In the examples the Hatch's device name is `hatch-a1b2c3`, so its actions start with `esphome.hatch_a1b2c3_`. Home
 Assistant gives the entities their ids and can put a room's name in front: the device's page there shows them.
-Every JSON request and every YAML script here is run against the firmware's request code by
-`tests/test_requests_guide.py`.
+[`tests/test_requests_guide.py`](../tests/test_requests_guide.py) checks the examples against the firmware.
 
 ## Entities
 
@@ -25,7 +24,36 @@ Every JSON request and every YAML script here is run against the firmware's requ
 The light, the volume and the media player are ordinary Home Assistant entities
 ([the full list](rest-plus-2-esphome.md#more-entities-and-actions)).
 
-## The two actions
+## Pause wake-up alarms for vacation
+
+In **Developer Tools → Actions**, search for `set_wake_alarms` and pick your Hatch.
+In your vacation automation, turn **Enabled** off when you leave and back on when you return.
+Only schedules marked **Wake-up alarm** pause. Bedtime routines still run.
+
+To pause alarms in YAML, replace `a1b2c3` with your Hatch's ID. Use `enabled: true` to resume.
+
+```yaml
+action: esphome.hatch_a1b2c3_set_wake_alarms
+data:
+  enabled: false
+```
+
+## Send a JSON request from Home Assistant
+
+In **Developer Tools → Actions**, pick your Hatch's `hatch_request` action and paste the JSON into
+**Body**. Here's the same vacation example using JSON in an automation.
+
+```yaml
+action: esphome.hatch_a1b2c3_hatch_request
+data:
+  body: '{"op":"alarms","on":false}'
+response_variable: hatch_reply
+```
+
+Keep `response_variable` alongside `data`. On success, `hatch_reply.status` is `200`.
+Omit `response_variable` for the direct `set_wake_alarms` action.
+
+### The two actions
 
 | Action | Takes | Gives |
 |---|---|---|
@@ -392,7 +420,8 @@ when none is):
 {"op":"off"}
 ```
 
-`alarms` with `on` false switches every wake-up alarm off, until it is sent with `on` true:
+`alarms` with `on` false pauses all wake-up alarms until you send `on` true.
+In Home Assistant you can also [pause wake-up alarms directly](#pause-wake-up-alarms-for-vacation).
 
 ```json
 {"op":"alarms","on":false}

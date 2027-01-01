@@ -470,7 +470,24 @@ def check_favorite(h, ha, reply):
     assert h.request({"op": "play", "i": 2})[0] == 200 and h.state()["light"]["rgbw"] == [255, 0, 0, 0]
 
 
-# Each call of the guide in its order: what is called (a list of actions is "the Hatch's actions") and what it has done.
+def check_vacation_actions(hatch, ha, direct, request):
+    """Check the native action's signature and run its equivalent JSON through the firmware."""
+    action = f"esphome.{NAME}_set_wake_alarms"
+    assert direct == [{"action": action, "data": {"enabled": False}}]
+    config = (ROOT / "esphome/hatch-plus-example.yaml").read_text()
+    assert re.search(r"- action: set_wake_alarms\s+variables:\s+enabled: bool\b", config)
+    before = hatch.lists()
+    assert hatch.request({"op": "alarms", "on": True})[0] == 200
+    assert hatch.state()["local_controls"]["alarms_enabled"] is True
+    variables = {}
+    assert ha.run(request, variables) is None
+    assert variables["hatch_reply"]["status"] == 200
+    assert requests_sent(ha) == [{"op": "alarms", "on": direct[0]["data"]["enabled"]}]
+    assert hatch.state()["local_controls"]["alarms_enabled"] is False
+    assert hatch.lists() == before
+
+
+# Each call after the vacation examples, in guide order.
 CALLS = [
     ("script.hatch_lists", check_lists),
     ("script.hatch_upcoming", check_upcoming),
@@ -491,10 +508,12 @@ def test_every_script_and_call_of_the_guide_does_what_the_guide_says(hatch):
     item of the ring, a color and a sound and a volume now, a new schedule and a new favorite."""
     walk(hatch)
     scripts, calls = guide_yaml()
+    direct, request, *calls = calls
     assert [call[0]["action"] + (f" x{len(call)}" if len(call) > 1 else "") for call in calls] == [name for name, _ in CALLS], \
         "the guide's calls are not the ones tried here"
     assert {call[0]["action"][len("script."):] for call in calls if call[0]["action"].startswith("script.")} == set(scripts), "a script of the guide is never called in it"
     ha = HomeAssistant(hatch, scripts, states={"input_number.nursery_volume": "55.0"})
+    check_vacation_actions(hatch, ha, direct, request)
     for call, (name, done) in zip(calls, CALLS):
         ha.sent.clear()
         variables = {}
